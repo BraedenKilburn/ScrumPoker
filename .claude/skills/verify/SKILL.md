@@ -39,8 +39,11 @@ description: Build/launch/drive recipe for verifying ScrumPoker changes end-to-e
 - Room state (deck chip etc.) first-paints with store defaults, then
   converges when `joinRoomSuccess` arrives — poll/wait for the expected
   text instead of reading immediately.
-- Admin disconnect destroys the room instantly; probe `exists:false`
-  mid-flow is expected until someone reconnects.
+- An admin who drops or reloads keeps the room for the 30 s grace
+  period; only the Leave button (close reason `User left room`) or the
+  grace expiry ends it, and then probe `exists:false` is expected.
+- Reconnect tests need a `session` query param: the same session takes
+  over a still-open seat, a missing one never does (old-tab behaviour).
 - `#app` uses `overflow-x: clip` (base.css) — deliberately not
   `hidden`, which would make `#app` a scroll container and break
   `position: sticky` in every view.
