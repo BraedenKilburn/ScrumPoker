@@ -23,9 +23,14 @@ function setup() {
   });
 
   /** Open a socket for a member and route its close back through depart. */
-  function connect(username: string, role?: "voter" | "spectator") {
+  function connect(
+    username: string,
+    role?: "voter" | "spectator",
+    options: { holdClose?: boolean } = {},
+  ) {
     const ws = fakeSocket("room1", username);
     if (role) ws.data.role = role;
+    ws.holdClose = options.holdClose ?? false;
     ws.onClose = (code, reason) => membership.depart(ws, code, reason);
     membership.arrive(ws);
     return ws;
@@ -292,6 +297,91 @@ describe("roomMembership", () => {
       voter.close(1000, CloseReason.RemovedByAdmin);
 
       expect(calls.length).toBe(afterEvict);
+    });
+  });
+
+  describe("stale sockets", () => {
+    test("a late close of an earlier socket leaves the member's new registration intact", () => {
+      const { roomManager, connectionManager, calls, connect, reset } = setup();
+      const admin = connect("admin");
+      // The server still holds voter's old socket; its close arrives late.
+      const oldSocket = connect("voter", undefined, { holdClose: true });
+
+      admin.close(1000, CloseReason.UserLeft);
+      connect("admin");
+      const newSocket = connect("voter");
+      reset();
+
+      oldSocket.deliverClose(1006, "");
+
+      expect(connectionManager.getConnection("room1", "voter")).toBe(newSocket);
+      expect(roomManager.isUserInRoom("room1", "voter")).toBe(true);
+      expect(calls).toEqual([]);
+    });
+
+    test("a late close of an earlier socket does not close the room its member re-created", () => {
+      const { roomManager, connectionManager, calls, connect, reset } = setup();
+      const admin = connect("admin");
+      const oldSocket = connect("voter", undefined, { holdClose: true });
+
+      admin.close(1000, CloseReason.UserLeft);
+      const newSocket = connect("voter");
+      expect(roomManager.getAdmin("room1")).toBe("voter");
+      reset();
+
+      oldSocket.deliverClose(1006, "");
+
+      expect(roomManager.roomExists("room1")).toBe(true);
+      expect(roomManager.getAdmin("room1")).toBe("voter");
+      expect(connectionManager.getConnection("room1", "voter")).toBe(newSocket);
+      expect(calls).toEqual([]);
+    });
+
+    test("a late close never creates a grace entry for a non-member", () => {
+      const { disconnectManager, calls, connect, reset, pendingCount } = setup();
+      const admin = connect("admin");
+      const oldSocket = connect("voter", undefined, { holdClose: true });
+
+      admin.close(1000, CloseReason.UserLeft);
+      reset();
+
+      oldSocket.deliverClose(1006, "");
+
+      expect(disconnectManager.isDisconnected("room1", "voter")).toBe(false);
+      expect(pendingCount()).toBe(0);
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe("room closing", () => {
+    test("closes every remaining socket with Room closed and drops the room's registry entry", () => {
+      const { connectionManager, connect } = setup();
+      const admin = connect("admin");
+      const voter = connect("voter");
+      const watcher = connect("watcher", "spectator");
+
+      admin.close(1000, CloseReason.UserLeft);
+
+      expect(voter.closed).toEqual({ code: 1000, reason: CloseReason.RoomClosed });
+      expect(watcher.closed).toEqual({ code: 1000, reason: CloseReason.RoomClosed });
+      expect(connectionManager.forRoom("room1")).toEqual([]);
+      expect(connectionManager.connectionCount()).toBe(0);
+    });
+
+    test("an absent admin's grace expiry also closes the remaining sockets", () => {
+      const { roomManager, connectionManager, connect, advance } = setup();
+      const admin = connect("admin");
+      const voter = connect("voter");
+      const other = connect("other");
+
+      voter.close(1006, "");
+      roomManager.transferAdmin("room1", "admin", "voter");
+      admin.close(1000, CloseReason.UserLeft);
+      advance(GRACE_MS);
+
+      expect(roomManager.roomExists("room1")).toBe(false);
+      expect(other.closed).toEqual({ code: 1000, reason: CloseReason.RoomClosed });
+      expect(connectionManager.forRoom("room1")).toEqual([]);
     });
   });
 

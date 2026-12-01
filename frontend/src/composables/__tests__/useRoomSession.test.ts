@@ -192,6 +192,65 @@ describe("useRoomSession sender echoes", () => {
   });
 });
 
+describe("useRoomSession joining", () => {
+  it("opens one connection when join is called twice", () => {
+    const session = useRoomSession("room1");
+    expect(FakeSocket.instances).toHaveLength(0);
+
+    session.usernameModel.value = "voter";
+    session.join();
+    session.join();
+
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+});
+
+describe("useRoomSession while reconnecting", () => {
+  const allFrames = () => FakeSocket.instances.flatMap((s) => s.sent);
+
+  it("refuses votes and withdrawals and leaves the own vote unchanged", () => {
+    const { session, socket } = joinedRoom("voter", { admin: null, voter: null });
+    session.vote("5");
+    const framesBefore = allFrames().length;
+
+    socket.emitClose(1006);
+    expect(session.connectionStatus.value).toBe("reconnecting");
+
+    session.vote("8");
+    expect(session.pointEstimate.value).toBe("5");
+    session.clearMyVote();
+    expect(session.pointEstimate.value).toBe("5");
+    expect(allFrames()).toHaveLength(framesBefore);
+  });
+
+  it("refuses admin actions and leaves Room state unchanged", () => {
+    const { session, socket } = joinedRoom("admin", { admin: null, voter: "?" });
+    session.vote("5");
+    const framesBefore = allFrames().length;
+
+    socket.emitClose(1006);
+    session.adminSheetOpen.value = true;
+
+    session.clearAllVotes();
+    session.startNewRound();
+    session.toggleVoteVisibility();
+    session.toggleVoteLock();
+    session.changeDeck("tshirt");
+    session.makeAdmin("voter");
+    session.handleRemoveParticipant("voter");
+
+    expect(session.pointEstimate.value).toBe("5");
+    expect(session.hasVotes.value).toBe(true);
+    expect(session.votesVisible.value).toBe(false);
+    expect(session.votesLocked.value).toBe(false);
+    expect(session.deck.value).toBe("fibonacci");
+    expect(session.isAdmin.value).toBe(true);
+    expect(session.members.value.map((m) => m.name)).toContain("voter");
+    expect(session.adminSheetOpen.value).toBe(true);
+    expect(allFrames()).toHaveLength(framesBefore);
+  });
+});
+
 describe("useRoomSession teardown", () => {
   it("forgets the confirmed name for this visit but keeps it prefilled", () => {
     const { session } = joinedRoom("voter", { voter: null });

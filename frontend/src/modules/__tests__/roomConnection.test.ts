@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ServerMessage } from "@shared/types";
+import { CloseReason, type ServerMessage } from "@shared/types";
 import {
   createRoomConnection,
   type ConnectionStatus,
@@ -65,6 +65,7 @@ describe("createRoomConnection", () => {
   describe("senders", () => {
     it("each named sender emits the correct JSON to the socket", () => {
       const { connection, latest } = setup();
+      latest().emitOpen();
 
       connection.submitVote({ vote: "5" });
       connection.revealVotes();
@@ -89,6 +90,40 @@ describe("createRoomConnection", () => {
         { type: "transferAdmin", data: { newAdmin: "bob" } },
         { type: "removeParticipant", data: { participant: "carol" } },
       ]);
+    });
+
+    it("drops a send while the socket is still connecting, without throwing", () => {
+      const { connection, latest } = setup();
+
+      expect(() => connection.submitVote({ vote: "5" })).not.toThrow();
+      expect(() => connection.revealVotes()).not.toThrow();
+
+      latest().emitOpen();
+      expect(latest().sent).toEqual([]);
+    });
+
+    it("drops a send after the socket closed, without throwing", () => {
+      const { connection, latest, sockets } = setup();
+      latest().emitOpen();
+      latest().emitClose(1006);
+
+      expect(() => connection.submitVote({ vote: "5" })).not.toThrow();
+      expect(() => connection.clearVotes()).not.toThrow();
+
+      expect(sockets[0]!.sent).toEqual([]);
+    });
+
+    it("drops a send while a reconnect socket is still connecting", () => {
+      const { connection, latest, sockets } = setup();
+      latest().emitOpen();
+      latest().emitClose(1006);
+      vi.advanceTimersByTime(1000);
+      expect(sockets).toHaveLength(2);
+
+      expect(() => connection.lockVotes()).not.toThrow();
+
+      latest().emitOpen();
+      expect(sockets.flatMap((s) => s.sent)).toEqual([]);
     });
   });
 
@@ -190,6 +225,19 @@ describe("createRoomConnection", () => {
       const { latest, messages, statuses, sockets } = setup();
 
       latest().emitClose(1000, "Removed by admin");
+      vi.advanceTimersByTime(60_000);
+
+      expect(messages).toEqual([]);
+      expect(statuses).toEqual([]);
+      expect(sockets).toHaveLength(1);
+    });
+  });
+
+  describe("room closed", () => {
+    it("a Room closed close does not reconnect; the roomClosed message already sent the member Home", () => {
+      const { latest, messages, statuses, sockets } = setup();
+
+      latest().emitClose(1000, CloseReason.RoomClosed);
       vi.advanceTimersByTime(60_000);
 
       expect(messages).toEqual([]);
