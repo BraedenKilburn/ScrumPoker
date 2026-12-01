@@ -7,7 +7,6 @@
     "email": "braedenk99@gmail.com"
   },
   "type": "module",
-  "module": "esnext",
   "scripts": {
     "dev": "vite",
     "preview": "vite preview",
@@ -18,29 +17,25 @@
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check",
-    "check-audit": "check-audit",
-    "resolve-audit": "resolve-audit"
+    "fmt:check": "oxfmt --check"
   },
   "devDependencies": {
     "@fontsource-variable/open-sans": "^5.3.0",
-    "@primeicons/vue": "^8.0.2",
+    "@primeicons/vue": "^8.1.0",
     "@primeuix/themes": "^3.1.1",
     "@tsconfig/node24": "^24.0.6",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "@vitejs/plugin-vue": "^6.0.11",
     "@vue/devtools-api": "^8.2.1",
     "@vue/tsconfig": "^0.9.1",
-    "npm-audit-resolver": "3.0.0-RC.0",
     "pinia": "^4.1.0",
-    "prettier": "^3.10.1",
-    "primevue": "^5.0.5",
+    "primevue": "^5.0.6",
     "typescript": "~6.0.3",
-    "vite": "^8.3.8",
+    "vite": "^8.4.0",
     "vite-plugin-vue-devtools": "^8.2.1",
-    "vitest": "^5.1.0",
-    "vue": "^3.5.45",
-    "vue-router": "^5.5.1",
+    "vitest": "^5.1.2",
+    "vue": "^3.5.46",
+    "vue-router": "^5.6.0",
     "vue-tsc": "^3.3.14"
   }
 }

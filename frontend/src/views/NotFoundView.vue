@@ -1,3 +1,7 @@
+<script setup lang="ts">
+import VCard from "primevue/card";
+</script>
+
 <template>
   <main>
     <VCard class="not-found-card">
