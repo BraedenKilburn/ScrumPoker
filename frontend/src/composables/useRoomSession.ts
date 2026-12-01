@@ -3,7 +3,7 @@ import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { useToast } from "primevue/usetoast";
 import { decks, isDeckId, normalizeRoomId, type DeckId, type ServerMessage } from "@shared/types";
-import { roomSessionKey, usernameKey } from "@/modules/constants";
+import { sessionIdStorageKey, usernameKey } from "@/modules/constants";
 import {
   createRoomConnection,
   type ConnectionStatus,
@@ -77,12 +77,12 @@ export function useRoomSession(
   // This tab's session id for the room: lets a reconnect take over its
   // own seat while the server still holds the old socket. Created on join,
   // kept across a reload, and forgotten on a deliberate leave.
-  const tabSession = ref<string | null>(null);
+  const sessionId = ref<string | null>(null);
   const wsUrl = computed(() => {
     const url = new URL(socketUrl);
     url.searchParams.append("roomId", roomId.value);
     url.searchParams.append("username", username.value);
-    if (tabSession.value) url.searchParams.append("session", tabSession.value);
+    if (sessionId.value) url.searchParams.append("session", sessionId.value);
     if (pendingDeck.value) url.searchParams.append("deck", pendingDeck.value);
     if (joinAsSpectator.value) url.searchParams.append("role", "spectator");
     return url;
@@ -96,7 +96,7 @@ export function useRoomSession(
   // one would leak, still holding the name in the room.
   function connect() {
     if (connection) return;
-    tabSession.value = loadOrCreateTabSession(roomId.value);
+    sessionId.value = loadOrCreateSessionId(roomId.value);
     connection = createRoomConnection({
       url: wsUrl.value,
       onMessage: handleWebSocketMessage,
@@ -316,7 +316,7 @@ export function useRoomSession(
     notifications.dispose();
     connection?.disconnect();
     connection = null;
-    forgetTabSession(roomId.value);
+    forgetSessionId(roomId.value);
     store.clearUsername();
   }
 
@@ -373,8 +373,8 @@ export function useRoomSession(
 /** Not authentication — only "this tab again" versus "someone else". */
 // Storage can throw when site data is blocked; the id then lives only as
 // long as this session, which still covers an in-page auto-reconnect.
-function loadOrCreateTabSession(roomId: string): string {
-  const key = roomSessionKey(roomId);
+function loadOrCreateSessionId(roomId: string): string {
+  const key = sessionIdStorageKey(roomId);
   try {
     const existing = sessionStorage.getItem(key);
     if (existing) return existing;
@@ -389,8 +389,8 @@ function loadOrCreateTabSession(roomId: string): string {
   return id;
 }
 
-function forgetTabSession(roomId: string): void {
+function forgetSessionId(roomId: string): void {
   try {
-    sessionStorage.removeItem(roomSessionKey(roomId));
+    sessionStorage.removeItem(sessionIdStorageKey(roomId));
   } catch {}
 }

@@ -51,6 +51,16 @@ export class ConnectionManager {
   }
 
   /**
+   * The session id of a member's live socket
+   * @param roomId - The room ID
+   * @param username - The username
+   * @returns The session id, or undefined when not connected or the socket carried none
+   */
+  sessionOf(roomId: string, username: string): string | undefined {
+    return this.getConnection(roomId, username)?.data.session;
+  }
+
+  /**
    * Close a user's connection and drop it from the registry
    * @param roomId - The room ID the connection belongs to
    * @param username - The username associated with the connection

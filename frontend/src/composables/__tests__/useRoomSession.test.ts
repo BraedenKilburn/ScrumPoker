@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { CloseReason } from "@shared/types";
 import { FakeSocket } from "@/testing/fakeSocket";
 
 const { route, router, toast } = vi.hoisted(() => ({
@@ -324,6 +325,22 @@ describe("useRoomSession while reconnecting", () => {
     expect(session.members.value.map((m) => m.name)).toContain("voter");
     expect(session.adminSheetOpen.value).toBe(true);
     expect(allFrames()).toHaveLength(framesBefore);
+  });
+});
+
+describe("useRoomSession superseded", () => {
+  it("stops acting as connected, explains why and goes Home when another tab takes the seat", () => {
+    const { session, socket } = joinedRoom("alice", { alice: null, admin: null });
+
+    socket.emitClose(1000, CloseReason.Superseded);
+    session.vote("5");
+
+    expect(session.isConnected.value).toBe(false);
+    expect(sentOfType(socket, "submitVote")).toEqual([]);
+    expect(toast.add).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: "This room was opened in another tab" }),
+    );
+    expect(router.push).toHaveBeenCalledWith({ name: "Home" });
   });
 });
 

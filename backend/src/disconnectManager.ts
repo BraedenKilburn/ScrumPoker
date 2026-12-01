@@ -41,8 +41,7 @@ export class DisconnectManager {
     roomId: string,
     username: string,
     onExpiry: () => void,
-    gracePeriodMs: number = 30_000,
-    session?: string,
+    { gracePeriodMs = 30_000, session }: { gracePeriodMs?: number; session?: string } = {},
   ): void {
     if (!this.disconnected.has(roomId)) {
       this.disconnected.set(roomId, new Map());
@@ -96,7 +95,7 @@ export class DisconnectManager {
     username: string,
     session: string | undefined,
     removedBy: string,
-    ttlMs: number = 30_000,
+    ttlMs: number,
   ): void {
     if (!session) return;
     this.forgetRemoval(roomId, username);
@@ -105,12 +104,7 @@ export class DisconnectManager {
       this.removed.set(roomId, new Map());
     }
 
-    const timer = this.scheduler.schedule(() => {
-      this.removed.get(roomId)?.delete(username);
-      if (this.removed.get(roomId)?.size === 0) {
-        this.removed.delete(roomId);
-      }
-    }, ttlMs);
+    const timer = this.scheduler.schedule(() => this.forgetRemoval(roomId, username), ttlMs);
 
     this.removed.get(roomId)!.set(username, { timer, session, removedBy });
   }

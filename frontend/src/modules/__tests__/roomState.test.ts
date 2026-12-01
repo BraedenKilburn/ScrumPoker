@@ -277,23 +277,39 @@ describe("round", () => {
     expect(room.castOwnVote("M")).toEqual({ vote: "M", round: 2 });
   });
 
-  it("goes up with the admin's own clear, so a vote cast before the echo counts in the new round", () => {
+  it("stays put on the admin's own clear until the server confirms it", () => {
     const room = seatedAt(1, "admin");
 
     room.clearRound();
-    expect(room.castOwnVote("5")).toEqual({ vote: "5", round: 2 });
+    expect(room.castOwnVote("5")).toEqual({ vote: "5", round: 1 });
 
     room.roundCleared("admin", 2);
     expect(room.castOwnVote("8")).toEqual({ vote: "8", round: 2 });
   });
 
-  it("is not wound back by a vote status built before the admin's own clear", () => {
+  it("is unchanged when the server refuses the admin's clear, so the next ownVote is adopted", () => {
     const room = seatedAt(1, "admin");
 
     room.clearRound();
-    room.adoptVoteSnapshot({ revealed: false, votes: { admin: null, bob: null }, round: 1 });
+    // The refusal is an error toast; no reset comes back. The vote then
+    // meets a lock the server applied first, and its reply rolls it back.
+    room.castOwnVote("5");
+    room.ownVoteConfirmed(null, 1);
 
-    expect(room.castOwnVote("5")).toEqual({ vote: "5", round: 2 });
+    expect(room.ownVote.value).toBeUndefined();
+  });
+
+  it("converges when the admin votes right after their own clear", () => {
+    const room = seatedAt(1, "admin");
+
+    room.clearRound();
+    // Sent with round 1: the server, already in round 2, drops it as stale.
+    room.castOwnVote("5");
+    room.roundCleared("admin", 2);
+    room.ownVoteConfirmed(null, 2);
+
+    expect(room.ownVote.value).toBeUndefined();
+    expect(room.members.value.find((m) => m.isCurrentUser)?.point).toBeUndefined();
   });
 
   it("is returned with a withdrawal", () => {

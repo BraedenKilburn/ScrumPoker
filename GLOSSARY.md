@@ -90,7 +90,9 @@ socket. It is not authentication — it only tells "this tab again" from
 "someone else with this name". An arrival under a name with a live socket
 **and** a matching session is a **takeover**: the new socket becomes
 current and gets a Snapshot, the old one is closed with reason
-`Superseded`, and the room hears nothing because Presence never lapsed. A
+`Superseded`, and the room hears nothing because Presence never lapsed.
+The superseded tab does not reconnect: it stops acting as connected,
+says the room was opened in another tab, and goes Home. A
 different or missing session is refused with `4001`. A Grace-period
 reconnect accepts any session, which becomes the member's.
 
@@ -167,7 +169,7 @@ public — it ships in the frontend bundle — so there is nothing to
 withhold and a misbehaving client should be diagnosable.
 
 Validation is hand-written guards, not a schema library: ten message
-types, most with a single field, against a backend that otherwise ships
+types, most with one or two flat fields, against a backend that otherwise ships
 **zero runtime dependencies**. Worth reconsidering if the message set
 outgrows what is comfortable to hand-check, or if a message ever needs
 nested or conditional structure.
@@ -210,9 +212,13 @@ the round is hidden, and the clear was already applied locally.
 Room state tracks the current **round** (see [Snapshot](#snapshot)) and
 sends it with every own vote cast or withdrawn. A Snapshot sets it as
 given — a room re-created under the same id starts over at 0. A
-`voteStatus`, `votesCleared` or `deckChanged` only ever moves it forward,
-and an admin's own clear moves it on before the echo arrives: the server
-handles that clear before any vote the admin sends after it.
+`voteStatus`, `votesCleared` or `deckChanged` only ever moves it forward.
+Only server messages move it: an admin's own clear resets the votes
+locally but leaves the round alone until the `votesCleared` echo, so a
+refused clear cannot strand the replica a round ahead of the room. A
+vote the admin casts before that echo carries the old round and is
+dropped as stale; the echo arrives first on the same socket, and the
+`ownVote` reply in the new round then settles the admin's hand.
 
 The own vote is **confirmed** by the server: every `submitVote` is
 answered with `ownVote { vote, round }`, the vote the room recorded for
@@ -259,7 +265,9 @@ still apply the reset and play the cue.
 — accepted, refused because voting is locked (alongside the `error`
 reply), or dropped as a stale round — and is the authority on the
 voter's own vote (see [Room state](#room-state)). It is not sent to
-spectators, who have no vote.
+spectators, who have no vote, nor to a socket no longer in the room
+(removed, or superseded by the same tab's reconnect), which has no
+recorded vote to confirm.
 
 `toRoomExcept` remains for membership arrivals (`userJoined` and
 `userReconnected`): the arriving member gets an authoritative

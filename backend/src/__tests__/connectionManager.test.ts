@@ -56,6 +56,16 @@ describe("ConnectionManager", () => {
     });
   });
 
+  describe("sessionOf", () => {
+    test("is the live socket's session id, and undefined once nobody is connected", () => {
+      const ws = Object.assign(new MockWebSocket(), { data: { session: "tab-1" } });
+      connectionManager.registerConnection("room1", "user1", ws as any);
+
+      expect(connectionManager.sessionOf("room1", "user1")).toBe("tab-1");
+      expect(connectionManager.sessionOf("room1", "user2")).toBeUndefined();
+    });
+  });
+
   describe("removeConnection", () => {
     beforeEach(() => {
       connectionManager.registerConnection("room1", "user1", mockWs1 as any);

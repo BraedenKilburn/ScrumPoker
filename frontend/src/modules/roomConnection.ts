@@ -27,6 +27,14 @@ export interface WebSocketLike {
   close(code?: number, reason?: string): void;
 }
 
+/** The browser WebSocket's readyState values, named for this module and its fakes. */
+export const SocketState = {
+  CONNECTING: 0,
+  OPEN: 1,
+  CLOSING: 2,
+  CLOSED: 3,
+} as const;
+
 export type SocketFactory = (url: URL) => WebSocketLike;
 
 export interface RoomConnectionConfig {
@@ -68,9 +76,9 @@ export interface RoomConnection {
   updateUrl(url: URL): void;
 }
 
-const SOCKET_OPEN = 1;
 const MAX_RECONNECT_ATTEMPTS = 5;
 const BASE_DELAY_MS = 1000;
+const SUPERSEDED_MESSAGE = "This room was opened in another tab";
 
 export function createRoomConnection(config: RoomConnectionConfig): RoomConnection {
   const { onMessage, onStatus } = config;
@@ -125,19 +133,34 @@ export function createRoomConnection(config: RoomConnectionConfig): RoomConnecti
 
       if (intentionalClose) return;
 
+      // Every close below ends this connection for good. Report it, so the
+      // session's connected-only gating applies at once rather than
+      // leaving a dead socket looking live.
+
       // Removed by admin comes with its own notification in the room view
-      if (event.reason === CloseReason.RemovedByAdmin) return;
+      if (event.reason === CloseReason.RemovedByAdmin) {
+        onStatus("disconnected");
+        return;
+      }
 
       // The room ended: its roomClosed message already sent the member Home.
       // Reconnecting would silently drop them into a re-created room.
-      if (event.reason === CloseReason.RoomClosed) return;
+      if (event.reason === CloseReason.RoomClosed) {
+        onStatus("disconnected");
+        return;
+      }
 
       // This tab's own reconnect (or a copy of it) took over the seat.
       // Reconnecting would take it back, and the two would trade it forever.
-      if (event.reason === CloseReason.Superseded) return;
+      if (event.reason === CloseReason.Superseded) {
+        onStatus("disconnected");
+        onMessage({ type: "roomClosed", data: { reason: SUPERSEDED_MESSAGE } });
+        return;
+      }
 
       // Username taken — no reconnection
       if (event.code === CloseCode.UsernameTaken) {
+        onStatus("disconnected");
         onMessage({ type: "roomClosed", data: { reason: event.reason ?? "Username is taken" } });
         return;
       }
@@ -157,7 +180,7 @@ export function createRoomConnection(config: RoomConnectionConfig): RoomConnecti
   // the message is dropped here; the session gates user actions on
   // `connected` so nothing meaningful is lost.
   function send(message: ClientMessage) {
-    if (socket?.readyState !== SOCKET_OPEN) return;
+    if (socket?.readyState !== SocketState.OPEN) return;
     socket.send(JSON.stringify(message));
   }
 
