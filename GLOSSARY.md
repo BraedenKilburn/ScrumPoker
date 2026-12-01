@@ -38,8 +38,10 @@ Membership transitions live in one place, `backend/src/roomMembership.ts`
 sequences the room roster, the connection registry and the disconnect
 registry together; nothing else may mutate more than one of them.
 
-A room ends when it loses its admin, and only then: any other member can
-leave without ending the session, and the admin is necessarily the last
+A room ends when it loses its admin, and only then: the admin leaving
+deliberately, or the admin's [Grace period](#grace-period) expiring. A
+dropped admin is merely absent, like any other member. Any other member
+can leave without ending the session, and the admin is necessarily the last
 one standing because `transferAdmin` moves the role rather than vacating
 it. `leaveRoom` reports this as `destroyed` — the room is gone and the
 remaining members must be told.
@@ -75,13 +77,17 @@ created, or honoured on arrival, for a member on the roster.
 ## Grace period
 
 The 30 seconds after an unexpected socket close during which a member
-keeps their membership without presence. Announced with
+keeps their membership without presence. The admin gets one too: a
+reload or a network blip holds their seat **and** the admin role, so
+nobody is promoted while they are briefly away. Announced with
 `userDisconnected` on entry and, if it expires, `userLeft` — or
-`roomClosed`, when the member who expired had meanwhile been made admin
-(`transferAdmin` accepts an absent member). Reconnecting
-inside the window restores presence and replays a
-[Snapshot](#snapshot); nothing about the member's membership changed, so
-the room hears `userReconnected` rather than a rejoin.
+`roomClosed` when the member who expired is the admin, whether they
+dropped as admin or were made admin while absent (`transferAdmin`
+accepts an absent member). Reconnecting inside the window restores
+presence and replays a [Snapshot](#snapshot) — for the admin, still
+admin, with the round's votes, lock and reveal state intact; nothing
+about the member's membership changed, so the room hears
+`userReconnected` rather than a rejoin.
 
 Held by `DisconnectManager`, whose timers run through an injectable
 scheduler so expiry is testable by advancing a clock rather than
@@ -89,24 +95,27 @@ sleeping.
 
 ## Departure reason
 
-Why a socket closed, and therefore what the room is told. Derived from
-the close frame **and** room state — an admin's departure closes the room
-whatever reason their client sent, so this is not a pure decode of the
-frame.
+Why a socket closed, and therefore what the room is told. Decoded from
+the close frame, and only for the member's current socket — a close
+from any other socket is stale and changes nothing (see
+[Presence](#presence)). The first matching row applies:
 
-| Reason          | Trigger                        | Effect                             |
-| --------------- | ------------------------------ | ---------------------------------- |
-| `usernameTaken` | close code `4001`              | silent — nothing was registered    |
-| `adminLeft`     | departing member is the admin  | `roomClosed`, room destroyed       |
-| `evicted`       | reason `Removed by admin`      | silent — `evict` already announced |
-| `left`          | reason `User left room`        | `userLeft`, no grace period        |
-| `lost`          | anything else                  | `userDisconnected` → grace period  |
+| Reason          | Trigger                    | Effect                                                         |
+| --------------- | -------------------------- | -------------------------------------------------------------- |
+| (stale)         | not the current socket     | silent — nothing changes                                       |
+| `usernameTaken` | close code `4001`          | silent — nothing was registered                                |
+| `evicted`       | reason `Removed by admin`  | silent — `evict` already announced                             |
+| `left`          | reason `User left room`    | admin: `roomClosed`, room destroyed; others: `userLeft`, no grace period |
+| `lost`          | anything else              | `userDisconnected` → grace period, **admin included**         |
 
-The order matters and is asserted: `adminLeft` is checked before the
-reason strings. The two reason strings and the close codes are the wire
-contract (`CloseReason`, `CloseCode` in `shared/types.ts`) — both the
-frontend and the backend import them rather than repeating literals,
-because a typo would silently reclassify a departure.
+The order matters and is asserted: socket identity first, then the
+reason, and only then the role — the role only decides what a `left`
+(or a Grace expiry) means, never which reason applies, so an admin's
+reload is `lost`, not a room closing. The reason strings and the close
+codes are the wire contract (`CloseReason`, `CloseCode` in
+`shared/types.ts`) — both the frontend and the backend import them
+rather than repeating literals, because a typo would silently
+reclassify a departure.
 
 ## Inbound contract
 
