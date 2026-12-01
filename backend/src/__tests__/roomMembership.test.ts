@@ -608,6 +608,126 @@ describe("roomMembership", () => {
       expect(calls).toEqual([]);
     });
 
+    test("a removed member's same-session arrival is refused with youWereRemoved and not registered", () => {
+      const { roomManager, connectionManager, membership, calls, connect, reset } = setup();
+      connect("admin");
+      const voter = connect("voter", undefined, { session: "tab-1" });
+      voter.close(1006, "");
+      membership.evict("room1", "admin", "voter");
+      reset();
+
+      const returning = connect("voter", undefined, { session: "tab-1" });
+
+      expect(returning.closed).toEqual({ code: 1000, reason: CloseReason.RemovedByAdmin });
+      expect(returning.subscribed).toEqual([]);
+      expect(roomManager.isUserInRoom("room1", "voter")).toBe(false);
+      expect(connectionManager.isConnected("room1", "voter")).toBe(false);
+      // Only the removed tab hears about it; the room was told once already.
+      expect(calls).toEqual([
+        {
+          to: "reply",
+          ws: returning,
+          msg: { type: "youWereRemoved", data: { removedBy: "admin" } },
+        },
+      ]);
+    });
+
+    test("a different-session arrival under a removed name joins fresh", () => {
+      const { roomManager, connectionManager, membership, calls, connect, reset } = setup();
+      connect("admin");
+      const voter = connect("voter", undefined, { session: "tab-1" });
+      voter.close(1006, "");
+      membership.evict("room1", "admin", "voter");
+      reset();
+
+      const rejoin = connect("voter", undefined, { session: "tab-2" });
+
+      expect(rejoin.closed).toBeUndefined();
+      expect(roomManager.isUserInRoom("room1", "voter")).toBe(true);
+      expect(connectionManager.getConnection("room1", "voter")).toBe(rejoin);
+      expect(calls.map((c) => ("msg" in c ? c.msg.type : c.to))).toEqual([
+        "userJoined",
+        "joinRoomSuccess",
+      ]);
+    });
+
+    test("an arrival with no session under a removed name joins fresh", () => {
+      const { roomManager, membership, connect } = setup();
+      connect("admin");
+      const voter = connect("voter", undefined, { session: "tab-1" });
+      voter.close(1006, "");
+      membership.evict("room1", "admin", "voter");
+
+      const rejoin = connect("voter");
+
+      expect(rejoin.closed).toBeUndefined();
+      expect(roomManager.isUserInRoom("room1", "voter")).toBe(true);
+    });
+
+    test("after the removal memory expires, a same-session arrival joins fresh", () => {
+      const { roomManager, membership, connect, advance } = setup();
+      connect("admin");
+      const voter = connect("voter", undefined, { session: "tab-1" });
+      voter.close(1006, "");
+      membership.evict("room1", "admin", "voter");
+
+      advance(GRACE_MS - 1);
+      const tooSoon = connect("voter", undefined, { session: "tab-1" });
+      expect(tooSoon.closed?.reason).toBe(CloseReason.RemovedByAdmin);
+
+      advance(1);
+      const later = connect("voter", undefined, { session: "tab-1" });
+
+      expect(later.closed).toBeUndefined();
+      expect(roomManager.isUserInRoom("room1", "voter")).toBe(true);
+    });
+
+    test("a connected member's removal is remembered against their session too", () => {
+      const { roomManager, membership, connect } = setup();
+      connect("admin");
+      connect("voter", undefined, { session: "tab-1" });
+      membership.evict("room1", "admin", "voter");
+
+      const returning = connect("voter", undefined, { session: "tab-1" });
+
+      expect(returning.closed?.reason).toBe(CloseReason.RemovedByAdmin);
+      expect(roomManager.isUserInRoom("room1", "voter")).toBe(false);
+    });
+
+    test("room closing clears the removal memory", () => {
+      const { roomManager, membership, connect, pendingCount } = setup();
+      const admin = connect("admin");
+      const voter = connect("voter", undefined, { session: "tab-1" });
+      voter.close(1006, "");
+      membership.evict("room1", "admin", "voter");
+
+      admin.close(1000, CloseReason.UserLeft);
+      expect(pendingCount()).toBe(0);
+
+      // A room re-created under the same id doesn't inherit the removal.
+      const returning = connect("voter", undefined, { session: "tab-1" });
+
+      expect(returning.closed).toBeUndefined();
+      expect(roomManager.getAdmin("room1")).toBe("voter");
+    });
+
+    test("a removed member is announced once, with no later userLeft", () => {
+      const { membership, calls, connect, advance } = setup();
+      connect("admin");
+      const voter = connect("voter", undefined, { session: "tab-1" });
+      voter.close(1006, "");
+      membership.evict("room1", "admin", "voter");
+      connect("voter", undefined, { session: "tab-1" });
+
+      advance(GRACE_MS * 2);
+
+      const roomMessages = calls.filter((c) => c.to === "room" || c.to === "roomExcept");
+      const about = roomMessages.map((c) => c.msg.type);
+      expect(about.filter((t) => t === "participantRemoved")).toHaveLength(1);
+      expect(about).not.toContain("userLeft");
+      expect(about.filter((t) => t === "userJoined")).toHaveLength(2);
+    });
+
     test("throws when the actor is not the admin, leaving the roster untouched", () => {
       const { roomManager, membership, calls, connect, reset } = setup();
       connect("admin");
