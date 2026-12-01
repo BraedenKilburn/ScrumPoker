@@ -149,7 +149,7 @@ export function useRoomSession(
         followDeck(msg.data.deck);
         break;
       case "deckChanged":
-        room.deckChanged(msg.data.deck);
+        room.deckChanged(msg.data.deck, msg.data.round);
         followDeck(msg.data.deck);
         notifications.newRound(msg.event);
         addNotification(`Deck changed to ${decks[msg.data.deck].label} — votes were reset`);
@@ -184,7 +184,8 @@ export function useRoomSession(
         break;
       case "votesCleared":
         // Our own clear's echo is acknowledged silently — no cue replay.
-        if (room.roundCleared(msg.data.clearedBy)) notifications.newRound(msg.event);
+        if (room.roundCleared(msg.data.clearedBy, msg.data.round))
+          notifications.newRound(msg.event);
         break;
       case "voteLockStatus":
         room.lockChanged(msg.data.locked);

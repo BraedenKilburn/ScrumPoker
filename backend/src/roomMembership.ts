@@ -37,23 +37,17 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
   } = deps;
 
   /**
-   * Why a socket closed. Derived from the close frame *and* room state —
-   * admin departure outranks whatever reason the client sent, which is
-   * why this can't be a pure decode of (code, reason).
+   * Why a socket closed, decoded from the close frame. The reason is
+   * checked before the role: only a deliberate leave by the admin ends the
+   * room at once, while an admin who merely lost their connection gets the
+   * grace period like anyone else. Callers check socket identity first, so
+   * a stale socket never gets this far.
    */
-  type DepartureReason = "usernameTaken" | "superseded" | "adminLeft" | "evicted" | "left" | "lost";
+  type DepartureReason = "usernameTaken" | "superseded" | "evicted" | "left" | "lost";
 
-  function classify(
-    roomId: string,
-    username: string,
-    code: number,
-    reason: string,
-  ): DepartureReason {
+  function classify(code: number, reason: string): DepartureReason {
     if (code === CloseCode.UsernameTaken) return "usernameTaken";
     if (reason === CloseReason.Superseded) return "superseded";
-    // Checked before the reason strings: an admin who leaves deliberately
-    // still closes the room, so their "User left room" must not win here.
-    if (roomManager.isAdmin(roomId, username)) return "adminLeft";
     if (reason === CloseReason.RemovedByAdmin) return "evicted";
     if (reason === CloseReason.UserLeft) return "left";
     return "lost";
@@ -63,8 +57,8 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
    * Drop from the roster and tell the room what happened to it. Losing
    * the admin ends the session, so that case announces `roomClosed`
    * instead of `userLeft` — including when the admin's grace period is
-   * what expired, which is reachable because `transferAdmin` can hand the
-   * role to a member who is currently absent.
+   * what expired, whether the admin dropped or `transferAdmin` handed the
+   * role to a member who was already absent.
    */
   function removeAndAnnounce(roomId: string, username: string): void {
     const { destroyed } = roomManager.leaveRoom(roomId, username);
@@ -86,7 +80,7 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
   function closeRoom(roomId: string): void {
     broadcaster.toRoom(roomId, {
       type: "roomClosed",
-      data: { reason: "Admin left the room" },
+      data: { reason: "The room has closed" },
     });
     connectionManager.closeRoom(roomId, CloseReason.RoomClosed);
     disconnectManager.clearRoom(roomId);
@@ -177,7 +171,7 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
     // nothing — not the registry, not the roster, no announcement.
     if (connectionManager.getConnection(roomId, username) !== ws) return;
 
-    const departure = classify(roomId, username, code, reason);
+    const departure = classify(code, reason);
 
     // The join was rejected before the connection was ever registered,
     // so there is nothing to unwind.
@@ -186,10 +180,9 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
     connectionManager.removeConnection(roomId, username, ws);
 
     switch (departure) {
-      case "adminLeft":
       case "left":
         // One operation: leave the roster, tell the room. Whether that
-        // ends the session is the roster's answer, not the reason's.
+        // ends the session (the admin left) is the roster's answer.
         removeAndAnnounce(roomId, username);
         return;
 
@@ -203,7 +196,9 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
         return;
 
       case "lost":
-        // A grace period only ever holds a seat that exists.
+        // Admin included: the seat and the role are held for the grace
+        // period, and only its expiry ends the room. A grace period only
+        // ever holds a seat that exists.
         if (!roomManager.isUserInRoom(roomId, username)) return;
 
         broadcaster.toRoom(roomId, { type: "userDisconnected", data: { username } });

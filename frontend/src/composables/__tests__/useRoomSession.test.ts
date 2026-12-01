@@ -115,7 +115,11 @@ beforeEach(() => {
   setActivePinia(createPinia());
 });
 
-function joinedRoom(username: string, participants: Record<string, string | null>) {
+function joinedRoom(
+  username: string,
+  participants: Record<string, string | null>,
+  { round = 0 }: { round?: number } = {},
+) {
   useRootStore().setUsername(username);
   const session = useRoomSession("room1");
   const socket = FakeSocket.instances.at(-1)!;
@@ -129,6 +133,7 @@ function joinedRoom(username: string, participants: Record<string, string | null
       locked: false,
       revealed: false,
       deck: "fibonacci",
+      round,
     },
   });
   return { session, socket };
@@ -144,8 +149,30 @@ describe("useRoomSession sender echoes", () => {
     session.vote("5");
     socket.emitMessage({ type: "userVoted", data: { username: "voter", vote: "?" } });
 
-    expect(sentOfType(socket, "submitVote")).toEqual([{ type: "submitVote", data: { vote: "5" } }]);
+    expect(sentOfType(socket, "submitVote")).toEqual([
+      { type: "submitVote", data: { vote: "5", round: 0 } },
+    ]);
     expect(session.pointEstimate.value).toBe("5");
+  });
+
+  it("sends each vote with the round the room is in", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null }, { round: 3 });
+
+    session.vote("5");
+    // A hidden vote status keeps this test free of sound cues, whose
+    // throttle is shared across the file.
+    socket.emitMessage({
+      type: "voteStatus",
+      data: { revealed: false, votes: { voter: "5" }, round: 4 },
+    });
+    session.vote("8");
+    session.clearMyVote();
+
+    expect(sentOfType(socket, "submitVote")).toEqual([
+      { type: "submitVote", data: { vote: "5", round: 3 } },
+      { type: "submitVote", data: { vote: "8", round: 4 } },
+      { type: "submitVote", data: { round: 4 } },
+    ]);
   });
 
   it("acknowledges its own clear silently and cues a clear by another admin", () => {
@@ -153,14 +180,14 @@ describe("useRoomSession sender echoes", () => {
 
     session.vote("5");
     session.startNewRound();
-    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin" } });
+    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin", round: 1 } });
 
     expect(sentOfType(socket, "clearVotes")).toHaveLength(1);
     expect(session.pointEstimate.value).toBeUndefined();
     expect(audioStarts).toEqual([]);
 
     session.vote("8");
-    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "next-admin" } });
+    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "next-admin", round: 2 } });
 
     expect(session.pointEstimate.value).toBeUndefined();
     expect(audioStarts).toHaveLength(1);
@@ -322,37 +349,38 @@ describe("room session desktop notifications", () => {
         locked: false,
         revealed: true,
         deck: "fibonacci",
+        round: 0,
       },
     };
     socket.emitMessage(snapshot);
     await settleNotifications();
     expect(tab.shown).toEqual([]);
     const event = { stream: "server", sequence: 1, actor: "admin" };
-    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin" }, event });
+    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin", round: 1 }, event });
     await settleNotifications();
     expect(tab.shown.at(-1)?.title).toBe("room1 — New round started");
     socket.emitMessage({
       type: "voteStatus",
-      data: { revealed: true, votes: { admin: "5" } },
+      data: { revealed: true, votes: { admin: "5" }, round: 1 },
       event: { ...event, sequence: 2 },
     });
     await settleNotifications();
     expect(tab.shown.at(-1)?.title).toBe("room1 — Votes revealed");
     socket.emitMessage({
       type: "voteStatus",
-      data: { revealed: false, votes: { admin: "?" } },
+      data: { revealed: false, votes: { admin: "?" }, round: 1 },
       event: { ...event, sequence: 3 },
     });
     socket.emitMessage({
       type: "voteStatus",
-      data: { revealed: true, votes: { admin: "5" } },
+      data: { revealed: true, votes: { admin: "5" }, round: 1 },
       event: { ...event, sequence: 4 },
     });
     await settleNotifications();
     expect(tab.shown).toHaveLength(3);
     socket.emitMessage({
       type: "deckChanged",
-      data: { deck: "tshirt" },
+      data: { deck: "tshirt", round: 2 },
       event: { ...event, sequence: 5 },
     });
     await settleNotifications();
@@ -379,12 +407,12 @@ it("suppresses the admin's own native alerts and uses original foreground sound 
   socket.emitOpen();
   socket.emitMessage({
     type: "deckChanged",
-    data: { deck: "tshirt" },
+    data: { deck: "tshirt", round: 2 },
     event: { stream: "server", sequence: 1, actor: "admin" },
   });
   socket.emitMessage({
     type: "voteStatus",
-    data: { revealed: true, votes: {} },
+    data: { revealed: true, votes: {}, round: 1 },
     event: { stream: "server", sequence: 2, actor: "admin" },
   });
   await settleNotifications();
@@ -394,7 +422,7 @@ it("suppresses the admin's own native alerts and uses original foreground sound 
   vi.spyOn(performance, "now").mockReturnValue(10_000);
   socket.emitMessage({
     type: "votesCleared",
-    data: { clearedBy: "other" },
+    data: { clearedBy: "other", round: 1 },
     event: { stream: "server", sequence: 3, actor: "other" },
   });
   await settleNotifications();
@@ -403,7 +431,7 @@ it("suppresses the admin's own native alerts and uses original foreground sound 
   vi.spyOn(performance, "now").mockReturnValue(20_000);
   socket.emitMessage({
     type: "voteStatus",
-    data: { revealed: true, votes: {} },
+    data: { revealed: true, votes: {}, round: 1 },
     event: { stream: "server", sequence: 4, actor: "other" },
   });
   await settleNotifications();
@@ -429,7 +457,7 @@ it("respects Sound being disabled in another tab before a foreground cue", async
   socket.emitOpen();
   socket.emitMessage({
     type: "votesCleared",
-    data: { clearedBy: "admin" },
+    data: { clearedBy: "admin", round: 1 },
     event: { stream: "server", sequence: 1, actor: "admin" },
   });
   await settleNotifications();

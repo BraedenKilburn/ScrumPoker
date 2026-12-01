@@ -234,6 +234,33 @@ describe("server", () => {
     });
   });
 
+  describe("admin presence", () => {
+    test("the admin's page unloading (1001) keeps the room and tells members the admin lost connection", async () => {
+      const room = "admin-reload";
+      const admin = await join({ roomId: room, username: "admin" });
+      const voter = await join({ roomId: room, username: "voter" });
+
+      const disconnected = next(voter.socket, "userDisconnected");
+      admin.socket.close(1001, "");
+
+      expect(await disconnected).toEqual({
+        type: "userDisconnected",
+        data: { username: "admin" },
+      });
+      expect(await (await probe(room)).json()).toMatchObject({ exists: true });
+
+      // The admin comes back inside the grace period and still holds the role.
+      const returning = await join({ roomId: room, username: "admin" });
+      expect(returning.messages.at(-1)).toMatchObject({
+        type: "joinRoomSuccess",
+        data: { admin: "admin" },
+      });
+
+      returning.socket.close(1000, CloseReason.UserLeft);
+      await closed(voter.socket);
+    });
+  });
+
   describe("upgrade", () => {
     test("rejects a connection with no username", async () => {
       const response = await fetch(`${baseUrl}/?roomId=room1`);
