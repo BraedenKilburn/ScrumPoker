@@ -44,9 +44,18 @@ one standing because `transferAdmin` moves the role rather than vacating
 it. `leaveRoom` reports this as `destroyed` — the room is gone and the
 remaining members must be told.
 
+When a room ends, for any reason, the server broadcasts `roomClosed`,
+then closes every socket still registered for the room with the close
+reason `Room closed`, drops the room's entry in the connection registry,
+and clears its Grace entries. Nothing from an ended room — a late close,
+a stray broadcast — lingers into a room later re-created under the same
+id. A client never reconnects after a `Room closed` close.
+
 ## Presence
 
-Whether a member holds a live socket right now. Presence is *not*
+Whether a member holds a live socket right now — specifically, the
+member's **current** socket: the one registered for them in the
+connection registry. Presence is *not*
 membership: the two disagree for the length of a
 [Grace period](#grace-period), and that gap is the whole reason both
 facts are tracked. `ConnectionManager` owns presence; `RoomManager` owns
@@ -54,6 +63,14 @@ membership.
 
 A member who is absent still counts as a member — they hold their seat,
 their vote, and their name against a would-be duplicate.
+
+Only the current socket can change a member's presence or membership.
+The registry is keyed by name but removal is socket-aware: removing a
+name's connection succeeds only for the socket that is registered. A
+close from any other socket — one the member has since replaced, or one
+left over from a room that ended — is ignored by `depart`: no registry
+change, no announcement, no Grace entry. A Grace entry is only ever
+created, or honoured on arrival, for a member on the roster.
 
 ## Grace period
 

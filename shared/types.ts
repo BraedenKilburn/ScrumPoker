@@ -136,6 +136,8 @@ export const CloseReason = {
   UserLeft: "User left room",
   /** The admin removed them; the room was already told. */
   RemovedByAdmin: "Removed by admin",
+  /** The room ended; the server closes every socket still attached to it. Never reconnect. */
+  RoomClosed: "Room closed",
 } as const;
 
 export type CloseReason = (typeof CloseReason)[keyof typeof CloseReason];

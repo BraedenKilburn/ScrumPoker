@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { ServerMessage } from "@shared/types";
+import { CloseReason, type ServerMessage } from "@shared/types";
 
 /**
  * The one suite that drives the real entrypoint: Bun's fetch handler, the
@@ -52,6 +52,28 @@ function join(params: Record<string, string>) {
       clearTimeout(timer);
       reject(new Error("socket error"));
     };
+  });
+}
+
+/** Resolve with the first message of `type` that arrives from now on. */
+function next(socket: WebSocket, type: ServerMessage["type"]) {
+  return new Promise<ServerMessage>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`timed out waiting for ${type}`)), 2000);
+    socket.addEventListener("message", (event) => {
+      const msg = JSON.parse(event.data as string) as ServerMessage;
+      if (msg.type === type) {
+        clearTimeout(timer);
+        resolve(msg);
+      }
+    });
+  });
+}
+
+/** Resolve once the socket has fully closed. */
+function closed(socket: WebSocket) {
+  return new Promise<void>((resolve) => {
+    if (socket.readyState === WebSocket.CLOSED) return resolve();
+    socket.addEventListener("close", () => resolve());
   });
 }
 
@@ -136,6 +158,34 @@ describe("server", () => {
 
       first.socket.close();
       second.socket.close();
+    });
+  });
+
+  describe("stale sockets", () => {
+    test("a member's pre-closure socket closing after they rejoined the re-created room leaves them registered", async () => {
+      const room = "stale-socket";
+      const admin = await join({ roomId: room, username: "admin" });
+      const oldVoter = await join({ roomId: room, username: "voter" });
+
+      // The room ends while the voter's old socket is still open.
+      const roomClosed = next(oldVoter.socket, "roomClosed");
+      admin.socket.close(1000, CloseReason.UserLeft);
+      await roomClosed;
+
+      // The room is re-created and the voter rejoins on a new socket.
+      const newAdmin = await join({ roomId: room, username: "admin" });
+      const newVoter = await join({ roomId: room, username: "voter" });
+
+      // Only now does the old socket's close reach the server.
+      oldVoter.socket.close();
+      await closed(oldVoter.socket);
+
+      const reveal = next(newVoter.socket, "voteStatus");
+      newAdmin.socket.send(JSON.stringify({ type: "revealVotes" }));
+      expect(await reveal).toMatchObject({ type: "voteStatus", data: { revealed: true } });
+
+      newAdmin.socket.close();
+      newVoter.socket.close();
     });
   });
 
