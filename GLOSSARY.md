@@ -154,6 +154,15 @@ already know, and it lets the client treat the snapshot as complete
 rather than reconciling against local state. Reactions are live-only and
 never appear in a snapshot.
 
+Every snapshot carries the room's **round**: a number that starts at 0
+and goes up by one each time the votes are reset — on a clear, and on a
+deck change that actually changes the deck (a same-deck confirm leaves it
+alone). The reset messages, `votesCleared` and `deckChanged`, carry the
+new round too. A `submitVote` names the round it was cast in, and the
+server drops one from an earlier round: not recorded, not broadcast. A
+vote without a round counts in the current round, so tabs opened before
+rounds existed keep voting.
+
 Builders live in `backend/src/roomSnapshots.ts`. The masking rule is a
 single private `maskVote` in the RoomManager, and there is **no accessor
 for raw votes** — masking cannot be bypassed by a future caller.
@@ -165,6 +174,13 @@ The client's replica of a room, replaced wholesale by each
 member's own vote, and an admin's own clear. The echoes of those two
 actions are acknowledged, not replayed — the vote echo is masked while
 the round is hidden, and the clear was already applied locally.
+
+Room state tracks the current **round** (see [Snapshot](#snapshot)) and
+sends it with every own vote cast or withdrawn. A Snapshot sets it as
+given — a room re-created under the same id starts over at 0. A
+`voteStatus`, `votesCleared` or `deckChanged` only ever moves it forward,
+and an admin's own clear moves it on before the echo arrives: the server
+handles that clear before any vote the admin sends after it.
 
 _Avoid_: store (the container, not the concept).
 

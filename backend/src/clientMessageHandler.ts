@@ -49,10 +49,19 @@ export function createClientMessageHandler(deps: ClientMessageHandlerDeps) {
     const { roomId, username } = ws.data;
 
     switch (msg.type) {
-      case "submitVote":
+      case "submitVote": {
+        // A vote cast before a reset (clear or deck change) belongs to a
+        // round that is over; counting it would leak the previous story's
+        // estimate into this one. Dropped silently — the voter's client
+        // already reset its own hand on the reset message. An absent
+        // round means "current" (tabs opened before rounds existed).
+        const { round } = msg.data;
+        if (round !== undefined && round < roomManager.getRoomRound(roomId)) break;
+
         roomManager.submitVote(roomId, username, msg.data.vote ?? null);
         broadcaster.toRoom(roomId, userVotedMessage(roomId, username, roomManager));
         break;
+      }
 
       case "sendReaction": {
         const { emoji } = msg.data;
@@ -90,7 +99,7 @@ export function createClientMessageHandler(deps: ClientMessageHandlerDeps) {
         broadcaster.toRoom(roomId, {
           type: "votesCleared",
           event: alertEvent(username),
-          data: { clearedBy: username },
+          data: { clearedBy: username, round: roomManager.getRoomRound(roomId) },
         });
         break;
 
@@ -121,7 +130,7 @@ export function createClientMessageHandler(deps: ClientMessageHandlerDeps) {
           broadcaster.toRoom(roomId, {
             type: "deckChanged",
             event: alertEvent(username),
-            data: { deck: msg.data.deck },
+            data: { deck: msg.data.deck, round: roomManager.getRoomRound(roomId) },
           });
         }
         break;
