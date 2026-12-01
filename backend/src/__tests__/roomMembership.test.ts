@@ -7,6 +7,7 @@ import { createRoomMembership } from "../roomMembership";
 import { fakeScheduler, fakeSocket, recordingBroadcaster } from "./testDoubles";
 
 const GRACE_MS = 30_000;
+const ROOM_CLOSED = "The room has closed";
 
 function setup() {
   const roomManager = new InMemoryRoomManager();
@@ -206,13 +207,12 @@ describe("roomMembership", () => {
       expect(roomManager.isUserInRoom("room1", "voter")).toBe(true);
     });
 
-    test("the admin leaving closes the room, whatever reason the client sent", () => {
+    test("the admin leaving deliberately closes the room immediately", () => {
       const { roomManager, calls, connect, reset } = setup();
       const admin = connect("admin");
       connect("voter");
       reset();
 
-      // Deliberate leave: the admin branch must still win over "left".
       admin.close(1000, CloseReason.UserLeft);
 
       expect(roomManager.roomExists("room1")).toBe(false);
@@ -220,7 +220,7 @@ describe("roomMembership", () => {
         {
           to: "room",
           roomId: "room1",
-          msg: { type: "roomClosed", data: { reason: "Admin left the room" } },
+          msg: { type: "roomClosed", data: { reason: ROOM_CLOSED } },
         },
       ]);
     });
@@ -234,7 +234,7 @@ describe("roomMembership", () => {
       voter.close(1006, "");
       expect(pendingCount()).toBe(1);
 
-      admin.close(1006, "");
+      admin.close(1000, CloseReason.UserLeft);
       expect(pendingCount()).toBe(0);
       reset();
 
@@ -263,7 +263,7 @@ describe("roomMembership", () => {
         {
           to: "room",
           roomId: "room1",
-          msg: { type: "roomClosed", data: { reason: "Admin left the room" } },
+          msg: { type: "roomClosed", data: { reason: ROOM_CLOSED } },
         },
       ]);
     });
@@ -297,6 +297,78 @@ describe("roomMembership", () => {
       voter.close(1000, CloseReason.RemovedByAdmin);
 
       expect(calls.length).toBe(afterEvict);
+    });
+  });
+
+  describe("admin presence", () => {
+    test("an admin's lost connection announces a disconnect and keeps the room", () => {
+      const { roomManager, calls, connect, reset, pendingCount } = setup();
+      const admin = connect("admin");
+      const voter = connect("voter");
+      reset();
+
+      admin.close(1001, "");
+
+      expect(roomManager.roomExists("room1")).toBe(true);
+      expect(roomManager.getAdmin("room1")).toBe("admin");
+      expect(voter.closed).toBeUndefined();
+      expect(pendingCount()).toBe(1);
+      expect(calls).toEqual([
+        {
+          to: "room",
+          roomId: "room1",
+          msg: { type: "userDisconnected", data: { username: "admin" } },
+        },
+      ]);
+    });
+
+    test("an admin reconnecting inside the grace period gets the room back as admin", () => {
+      const { roomManager, calls, connect, reset, pendingCount } = setup();
+      const admin = connect("admin");
+      connect("voter");
+      roomManager.submitVote("room1", "voter", "5");
+      roomManager.setVoteLock("room1", "admin", true);
+      roomManager.setVoteVisibility("room1", "admin", true);
+      admin.close(1006, "");
+      reset();
+
+      const returning = connect("admin");
+
+      expect(pendingCount()).toBe(0);
+      expect(calls).toContainEqual({
+        to: "reply",
+        ws: returning,
+        msg: expect.objectContaining({
+          type: "joinRoomSuccess",
+          data: expect.objectContaining({
+            admin: "admin",
+            participants: { admin: null, voter: "5" },
+            locked: true,
+            revealed: true,
+          }),
+        }),
+      });
+      expect(calls).toContainEqual({
+        to: "roomExcept",
+        sender: returning,
+        msg: { type: "userReconnected", data: { username: "admin" } },
+      });
+    });
+
+    test("an admin's grace period expiring closes the room", () => {
+      const { roomManager, calls, connect, reset, advance } = setup();
+      const admin = connect("admin");
+      const voter = connect("voter");
+      admin.close(1006, "");
+      reset();
+
+      advance(GRACE_MS);
+
+      expect(roomManager.roomExists("room1")).toBe(false);
+      expect(voter.closed).toEqual({ code: 1000, reason: CloseReason.RoomClosed });
+      expect(calls).toEqual([
+        { to: "room", roomId: "room1", msg: { type: "roomClosed", data: { reason: ROOM_CLOSED } } },
+      ]);
     });
   });
 
