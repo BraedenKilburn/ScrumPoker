@@ -72,6 +72,17 @@ left over from a room that ended — is ignored by `depart`: no registry
 change, no announcement, no Grace entry. A Grace entry is only ever
 created, or honoured on arrival, for a member on the roster.
 
+Each tab carries a **session id** on its connect URL (`session`): random,
+kept in `sessionStorage` per Room id so it survives a reload, and dropped
+on a deliberate leave. The member's session is the one on their current
+socket. It is not authentication — it only tells "this tab again" from
+"someone else with this name". An arrival under a name with a live socket
+**and** a matching session is a **takeover**: the new socket becomes
+current and gets a Snapshot, the old one is closed with reason
+`Superseded`, and the room hears nothing because Presence never lapsed. A
+different or missing session is refused with `4001`. A Grace-period
+reconnect accepts any session, which becomes the member's.
+
 ## Grace period
 
 The 30 seconds after an unexpected socket close during which a member
@@ -97,13 +108,17 @@ frame.
 | Reason          | Trigger                        | Effect                             |
 | --------------- | ------------------------------ | ---------------------------------- |
 | `usernameTaken` | close code `4001`              | silent — nothing was registered    |
+| `superseded`    | reason `Superseded`            | silent — the takeover already ran  |
 | `adminLeft`     | departing member is the admin  | `roomClosed`, room destroyed       |
 | `evicted`       | reason `Removed by admin`      | silent — `evict` already announced |
 | `left`          | reason `User left room`        | `userLeft`, no grace period        |
 | `lost`          | anything else                  | `userDisconnected` → grace period  |
 
-The order matters and is asserted: `adminLeft` is checked before the
-reason strings. The two reason strings and the close codes are the wire
+The order matters and is asserted: `adminLeft` is checked after
+`superseded` but before the other reason strings. A socket that is not
+the member's current one is ignored before any of this (see
+[Presence](#presence)), which is what actually silences a superseded
+socket's late close. The reason strings and the close codes are the wire
 contract (`CloseReason`, `CloseCode` in `shared/types.ts`) — both the
 frontend and the backend import them rather than repeating literals,
 because a typo would silently reclassify a departure.

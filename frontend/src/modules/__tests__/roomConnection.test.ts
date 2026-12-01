@@ -246,6 +246,28 @@ describe("createRoomConnection", () => {
     });
   });
 
+  describe("same-tab takeover", () => {
+    it("the reconnect URL keeps the session id", () => {
+      const { latest } = setup(new URL("ws://localhost:3000/?roomId=r&username=u&session=tab-1"));
+
+      latest().emitClose(1006);
+      vi.advanceTimersByTime(1000);
+
+      expect(latest().url.searchParams.get("session")).toBe("tab-1");
+    });
+
+    it("a Superseded close does not reconnect; this tab's seat was taken over", () => {
+      const { latest, messages, statuses, sockets } = setup();
+
+      latest().emitClose(1000, CloseReason.Superseded);
+      vi.advanceTimersByTime(60_000);
+
+      expect(messages).toEqual([]);
+      expect(statuses).toEqual([]);
+      expect(sockets).toHaveLength(1);
+    });
+  });
+
   describe("updateUrl", () => {
     it("replays the updated URL on the next reconnect", () => {
       const { connection, latest } = setup();

@@ -26,10 +26,11 @@ function setup() {
   function connect(
     username: string,
     role?: "voter" | "spectator",
-    options: { holdClose?: boolean } = {},
+    options: { holdClose?: boolean; session?: string } = {},
   ) {
     const ws = fakeSocket("room1", username);
     if (role) ws.data.role = role;
+    if (options.session) ws.data.session = options.session;
     ws.holdClose = options.holdClose ?? false;
     ws.onClose = (code, reason) => membership.depart(ws, code, reason);
     membership.arrive(ws);
@@ -117,6 +118,94 @@ describe("roomMembership", () => {
       expect(roomManager.roomExists("room1")).toBe(true);
       expect(roomManager.getAdmin("room1")).toBe("voter");
       expect(disconnectManager.isDisconnected("room1", "voter")).toBe(false);
+    });
+  });
+
+  describe("same-tab reconnect", () => {
+    test("a same-session arrival while the old socket is registered takes over its seat", () => {
+      const { roomManager, connectionManager, calls, connect, reset } = setup();
+      connect("admin");
+      // A dead peer: the server never hears this socket's close on its own.
+      const old = connect("voter", undefined, { session: "tab-1", holdClose: true });
+      reset();
+
+      const takeover = connect("voter", undefined, { session: "tab-1" });
+
+      expect(connectionManager.getConnection("room1", "voter")).toBe(takeover);
+      expect(takeover.subscribed).toEqual(["room1"]);
+      expect(old.closed).toEqual({ code: 1000, reason: CloseReason.Superseded });
+      // Presence never lapsed, so the room hears nothing.
+      expect(calls).toEqual([
+        { to: "reply", ws: takeover, msg: expect.objectContaining({ type: "joinRoomSuccess" }) },
+      ]);
+      expect(roomManager.isUserInRoom("room1", "voter")).toBe(true);
+    });
+
+    test("the superseded socket's close, whenever it lands, is silent", () => {
+      const { connectionManager, calls, connect, reset, pendingCount } = setup();
+      connect("admin");
+      const old = connect("voter", undefined, { session: "tab-1", holdClose: true });
+      const takeover = connect("voter", undefined, { session: "tab-1" });
+      reset();
+
+      old.deliverClose();
+
+      expect(connectionManager.getConnection("room1", "voter")).toBe(takeover);
+      expect(pendingCount()).toBe(0);
+      expect(calls).toEqual([]);
+    });
+
+    test("a different-session arrival under a live name is closed with UsernameTaken", () => {
+      const { connectionManager, calls, connect, reset } = setup();
+      connect("admin");
+      const original = connect("voter", undefined, { session: "tab-1" });
+      reset();
+
+      const other = connect("voter", undefined, { session: "tab-2" });
+
+      expect(other.closed?.code).toBe(CloseCode.UsernameTaken);
+      expect(original.closed).toBeUndefined();
+      expect(connectionManager.getConnection("room1", "voter")).toBe(original);
+      expect(calls).toEqual([]);
+    });
+
+    test("an arrival with no session never takes over, even if the holder has none", () => {
+      const { connectionManager, connect } = setup();
+      connect("admin");
+      const original = connect("voter");
+
+      const other = connect("voter");
+
+      expect(other.closed?.code).toBe(CloseCode.UsernameTaken);
+      expect(connectionManager.getConnection("room1", "voter")).toBe(original);
+    });
+
+    test("a Grace-period reconnect with a new session succeeds and records that session", () => {
+      const { connectionManager, calls, connect, reset } = setup();
+      connect("admin");
+      const voter = connect("voter", undefined, { session: "tab-1" });
+      voter.close(1006, "");
+      reset();
+
+      const reopened = connect("voter", undefined, { session: "tab-2" });
+
+      expect(connectionManager.getConnection("room1", "voter")).toBe(reopened);
+      expect(calls).toEqual([
+        { to: "reply", ws: reopened, msg: expect.objectContaining({ type: "joinRoomSuccess" }) },
+        {
+          to: "roomExcept",
+          sender: reopened,
+          msg: { type: "userReconnected", data: { username: "voter" } },
+        },
+      ]);
+
+      // The new session is now the member's: it takes over, the old one is refused.
+      const sameTab = connect("voter", undefined, { session: "tab-2" });
+      expect(reopened.closed).toEqual({ code: 1000, reason: CloseReason.Superseded });
+      expect(connectionManager.getConnection("room1", "voter")).toBe(sameTab);
+
+      const oldTab = connect("voter", undefined, { session: "tab-1" });
+      expect(oldTab.closed?.code).toBe(CloseCode.UsernameTaken);
     });
   });
 

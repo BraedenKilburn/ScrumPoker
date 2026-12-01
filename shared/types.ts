@@ -120,6 +120,12 @@ export type WebSocketData = {
   deck?: DeckId;
   /** Role chosen at join — defaults to voter when absent. */
   role?: ParticipantRole;
+  /**
+   * The tab's session id, from the `session` query param. Not
+   * authentication: it only tells "this tab again" from "someone else with
+   * this name". Absent (a tab opened before it existed) never matches.
+   */
+  session?: string;
 };
 
 // ── Close frame contract ──
@@ -138,6 +144,8 @@ export const CloseReason = {
   RemovedByAdmin: "Removed by admin",
   /** The room ended; the server closes every socket still attached to it. Never reconnect. */
   RoomClosed: "Room closed",
+  /** The same tab reconnected and took over this socket's seat. Never reconnect. */
+  Superseded: "Superseded",
 } as const;
 
 export type CloseReason = (typeof CloseReason)[keyof typeof CloseReason];

@@ -3,7 +3,7 @@ import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { useToast } from "primevue/usetoast";
 import { decks, isDeckId, normalizeRoomId, type DeckId, type ServerMessage } from "@shared/types";
-import { usernameKey } from "@/modules/constants";
+import { roomSessionKey, usernameKey } from "@/modules/constants";
 import {
   createRoomConnection,
   type ConnectionStatus,
@@ -74,10 +74,15 @@ export function useRoomSession(
   // dialog can flip it for direct-link joiners before connecting. After
   // joinRoomSuccess the server's spectator list is authoritative.
   const joinAsSpectator = ref(route.query.role === "spectator");
+  // This tab's session id for the room: lets a reconnect take over its
+  // own seat while the server still holds the old socket. Created on join,
+  // kept across a reload, and forgotten on a deliberate leave.
+  const tabSession = ref<string | null>(null);
   const wsUrl = computed(() => {
     const url = new URL(socketUrl);
     url.searchParams.append("roomId", roomId.value);
     url.searchParams.append("username", username.value);
+    if (tabSession.value) url.searchParams.append("session", tabSession.value);
     if (pendingDeck.value) url.searchParams.append("deck", pendingDeck.value);
     if (joinAsSpectator.value) url.searchParams.append("role", "spectator");
     return url;
@@ -91,6 +96,7 @@ export function useRoomSession(
   // one would leak, still holding the name in the room.
   function connect() {
     if (connection) return;
+    tabSession.value = loadOrCreateTabSession(roomId.value);
     connection = createRoomConnection({
       url: wsUrl.value,
       onMessage: handleWebSocketMessage,
@@ -306,6 +312,7 @@ export function useRoomSession(
     notifications.dispose();
     connection?.disconnect();
     connection = null;
+    forgetTabSession(roomId.value);
     store.clearUsername();
   }
 
@@ -357,4 +364,29 @@ export function useRoomSession(
     toggleVoteVisibility,
     vote,
   };
+}
+
+/** Not authentication — only "this tab again" versus "someone else". */
+// Storage can throw when site data is blocked; the id then lives only as
+// long as this session, which still covers an in-page auto-reconnect.
+function loadOrCreateTabSession(roomId: string): string {
+  const key = roomSessionKey(roomId);
+  try {
+    const existing = sessionStorage.getItem(key);
+    if (existing) return existing;
+  } catch {}
+  // getRandomValues, not randomUUID: the latter needs a secure context,
+  // and the dev stack is reachable over plain http on the LAN.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const id = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    sessionStorage.setItem(key, id);
+  } catch {}
+  return id;
+}
+
+function forgetTabSession(roomId: string): void {
+  try {
+    sessionStorage.removeItem(roomSessionKey(roomId));
+  } catch {}
 }
