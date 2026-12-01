@@ -6,6 +6,7 @@ import {
   type DeckId,
   type JoinRoomSuccessMessage,
   type ParticipantRole,
+  type SubmitVoteMessage,
   type VoteStatusMessage,
 } from "@shared/types";
 
@@ -48,9 +49,9 @@ export function createRoomState({ me }: { me: Ref<string> }) {
   // the server can drop a vote that was cast before a reset reached us.
   let round = 0;
 
-  // Reset and vote-status messages never wind the round back: within one
-  // room it only goes up, and the admin's own clear may already have
-  // moved it past a message built before that clear.
+  // Only server messages move the round: a Snapshot sets it, and reset
+  // and vote-status messages advance it. Within one room it only goes up,
+  // so a message never winds it back.
   function advanceRound(next: number) {
     round = Math.max(round, next);
   }
@@ -118,9 +119,7 @@ export function createRoomState({ me }: { me: Ref<string> }) {
   // Our own vote is optimistic: applied here before the server hears of
   // it, which is why memberVoted ignores its (masked) echo. The server's
   // ownVote reply settles it (see ownVoteConfirmed).
-  function setOwnVote(
-    vote: string | undefined,
-  ): { vote: string | undefined; round: number } | null {
+  function setOwnVote(vote: string | undefined): SubmitVoteMessage["data"] | null {
     if (votesLocked.value || !isVoter.value) return null;
     ownVote.value = vote;
     votes.value.set(me.value, vote);
@@ -164,12 +163,13 @@ export function createRoomState({ me }: { me: Ref<string> }) {
 
   /**
    * The admin's own clear, applied before the server confirms it. The
-   * round moves on too: the server handles our clear before any vote we
-   * send after it, so that vote belongs to the next round.
+   * round stays put until the echo arrives: if the server refuses the
+   * clear, we are still in the round it is in. A vote we cast before the
+   * echo is dropped as stale, and the echo then its ownVote reply settle
+   * our hand.
    */
   function clearRound() {
     resetRound();
-    advanceRound(round + 1);
   }
 
   /**

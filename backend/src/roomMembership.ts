@@ -87,21 +87,22 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
   }
 
   /**
-   * The arriving socket is the same tab as the member's live one: the tab
-   * reconnected while the server still holds its old (often dead) socket.
-   * A missing session never matches.
+   * The member's live socket, when the arriving socket is the same tab:
+   * the tab reconnected while the server still holds its old (often dead)
+   * socket. Null otherwise; a missing session never matches.
    */
-  function isSameTab(ws: Socket): boolean {
+  function sameTabSocket(ws: Socket): Socket | null {
     const { roomId, username, session } = ws.data;
-    const current = connectionManager.getConnection(roomId, username);
-    return !!session && !!current && current.data.session === session;
+    if (!session || connectionManager.sessionOf(roomId, username) !== session) return null;
+    return connectionManager.getConnection(roomId, username) ?? null;
   }
 
   /**
-   * A socket opened for a member: a takeover of the same tab's live seat,
-   * a reconnect inside the grace period, or a fresh join. The room-existence check matters because a
-   * reconnect into a destroyed room would otherwise try to snapshot a
-   * room that is gone; treating it as a fresh join recreates it.
+   * A socket opened for a member: the removed tab's own reconnect
+   * (refused), a takeover of the same tab's live seat, a reconnect inside
+   * the grace period, or a fresh join. A grace entry is honoured only
+   * while its member is still on the roster — a reconnect into a destroyed
+   * room is treated as a fresh join, which recreates the room.
    */
   function arrive(ws: Socket): void {
     const { roomId, username, session } = ws.data;
@@ -115,13 +116,12 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
       return;
     }
 
-    if (isSameTab(ws)) {
-      const old = connectionManager.getConnection(roomId, username);
-
+    const old = sameTabSocket(ws);
+    if (old) {
       // Register first, so the old socket's close lands as a stale one.
       ws.subscribe(roomId);
       connectionManager.registerConnection(roomId, username, ws);
-      old?.close(1000, CloseReason.Superseded);
+      old.close(1000, CloseReason.Superseded);
 
       // Presence never lapsed, so the room hears nothing.
       broadcaster.reply(ws, joinRoomSuccessMessage(roomId, roomManager, username));
@@ -216,8 +216,7 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
           roomId,
           username,
           () => removeAndAnnounce(roomId, username),
-          gracePeriodMs,
-          ws.data.session,
+          { gracePeriodMs, session: ws.data.session },
         );
         return;
     }
@@ -238,7 +237,7 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
     roomManager.removeParticipant(roomId, actor, target);
 
     const session =
-      connectionManager.getConnection(roomId, target)?.data.session ??
+      connectionManager.sessionOf(roomId, target) ??
       disconnectManager.absentSession(roomId, target);
     disconnectManager.cancelDisconnect(roomId, target);
     disconnectManager.rememberRemoval(roomId, target, session, actor, gracePeriodMs);

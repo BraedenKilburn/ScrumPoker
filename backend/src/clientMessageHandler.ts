@@ -1,5 +1,10 @@
 import type { ServerWebSocket } from "bun";
-import type { ClientMessage, RoomAlertEvent, WebSocketData } from "@shared/types";
+import type {
+  ClientMessage,
+  RoomAlertEvent,
+  SubmitVoteMessage,
+  WebSocketData,
+} from "@shared/types";
 import type { RoomManager } from "./roomManager";
 import type { RoomBroadcaster } from "./roomBroadcaster";
 import type { ReactionRateLimiter } from "./reactionRateLimiter";
@@ -48,7 +53,7 @@ export function createClientMessageHandler(deps: ClientMessageHandlerDeps) {
   function recordVote(
     roomId: string,
     username: string,
-    { vote, round }: { vote?: string; round?: number },
+    { vote, round }: SubmitVoteMessage["data"],
   ): void {
     // A vote cast before a reset (clear or deck change) belongs to a round
     // that is over; counting it would leak the previous story's estimate
