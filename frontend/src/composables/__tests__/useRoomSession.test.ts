@@ -173,6 +173,16 @@ describe("useRoomSession sender echoes", () => {
     ]);
   });
 
+  it("settles the own vote on the server's ownVote reply", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null });
+
+    session.vote("5");
+    socket.emitMessage({ type: "error", data: { message: "Votes are locked" } });
+    socket.emitMessage({ type: "ownVote", data: { vote: null, round: 0 } });
+
+    expect(session.pointEstimate.value).toBeUndefined();
+  });
+
   it("acknowledges its own clear silently and cues a clear by another admin", () => {
     const { session, socket } = joinedRoom("admin", { admin: null });
 

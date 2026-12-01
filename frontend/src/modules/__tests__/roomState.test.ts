@@ -304,6 +304,95 @@ describe("round", () => {
   });
 });
 
+describe("ownVoteConfirmed", () => {
+  /** A seated voter, unlocked and hidden, in a room at the given round. */
+  function seatedAt(round: number) {
+    const { room } = roomAs("alice");
+    room.adoptSnapshot(snapshot({ participants: { alice: null, bob: null }, round }));
+    return room;
+  }
+
+  function myPoint(room: ReturnType<typeof seatedAt>) {
+    return room.members.value.find((m) => m.isCurrentUser)?.point;
+  }
+
+  it("adopts a current-round confirmation as our own vote", () => {
+    const room = seatedAt(2);
+
+    room.ownVoteConfirmed("8", 2);
+
+    expect(room.ownVote.value).toBe("8");
+    expect(myPoint(room)).toBe("8");
+  });
+
+  it("adopts a confirmed withdrawal", () => {
+    const room = seatedAt(2);
+    room.castOwnVote("5");
+
+    room.ownVoteConfirmed(null, 2);
+
+    expect(room.ownVote.value).toBeUndefined();
+    expect(myPoint(room)).toBeUndefined();
+  });
+
+  it("ignores a confirmation from another round", () => {
+    const room = seatedAt(2);
+    room.castOwnVote("5");
+
+    room.ownVoteConfirmed("8", 1);
+    room.ownVoteConfirmed("8", 3);
+
+    expect(room.ownVote.value).toBe("5");
+  });
+
+  it("gives a spectator no vote", () => {
+    const { room } = roomAs("watcher");
+    room.adoptSnapshot(snapshot({ participants: { bob: null }, spectators: ["watcher"] }));
+
+    room.ownVoteConfirmed("5", 0);
+
+    expect(room.ownVote.value).toBeUndefined();
+    expect(room.isVoter.value).toBe(false);
+  });
+
+  // The audit's interleavings, replayed as the messages the voter receives.
+  describe("once messages settle, our own vote equals the server's", () => {
+    it("cast, then a vote status built before the vote, then ownVote", () => {
+      const room = seatedAt(0);
+      room.castOwnVote("5");
+
+      // The admin's reveal was built before the server recorded our vote.
+      room.adoptVoteSnapshot({ revealed: true, votes: { alice: null, bob: "8" }, round: 0 });
+      room.ownVoteConfirmed("5", 0);
+
+      expect(room.ownVote.value).toBe("5");
+      expect(myPoint(room)).toBe("5");
+    });
+
+    it("cast, then lock, then error and ownVote: our vote is rolled back", () => {
+      const room = seatedAt(0);
+      room.castOwnVote("5");
+
+      room.lockChanged(true);
+      // The error reply is a toast; it touches no Room state.
+      room.ownVoteConfirmed(null, 0);
+
+      expect(room.ownVote.value).toBeUndefined();
+      expect(myPoint(room)).toBeUndefined();
+    });
+
+    it("cast, then votesCleared, then the stale-round ownVote: ignored", () => {
+      const room = seatedAt(0);
+      room.castOwnVote("5");
+
+      room.roundCleared("admin", 1);
+      room.ownVoteConfirmed("5", 0);
+
+      expect(room.ownVote.value).toBeUndefined();
+      expect(myPoint(room)).toBeUndefined();
+    });
+  });
+});
 describe("membership", () => {
   it("seats an arriving voter without a vote and an arriving spectator off the board", () => {
     const { room } = roomAs("alice");
