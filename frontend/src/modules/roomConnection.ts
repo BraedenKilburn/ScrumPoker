@@ -16,6 +16,8 @@ export type ConnectionStatus = "connected" | "disconnected" | "reconnecting" | "
  * unit-testable with an injected `socketFactory`.
  */
 export interface WebSocketLike {
+  /** CONNECTING (0), OPEN (1), CLOSING (2) or CLOSED (3), as on the browser WebSocket. */
+  readonly readyState: number;
   onopen: (() => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
   onclose: ((event: { code: number; reason: string }) => void) | null;
@@ -65,6 +67,7 @@ export interface RoomConnection {
   updateUrl(url: URL): void;
 }
 
+const SOCKET_OPEN = 1;
 const MAX_RECONNECT_ATTEMPTS = 5;
 const BASE_DELAY_MS = 1000;
 
@@ -144,8 +147,13 @@ export function createRoomConnection(config: RoomConnectionConfig): RoomConnecti
     };
   }
 
+  // Sends only reach an open socket. While connecting (the browser would
+  // throw InvalidStateError) or closed (it would drop the frame silently)
+  // the message is dropped here; the session gates user actions on
+  // `connected` so nothing meaningful is lost.
   function send(message: ClientMessage) {
-    socket?.send(JSON.stringify(message));
+    if (socket?.readyState !== SOCKET_OPEN) return;
+    socket.send(JSON.stringify(message));
   }
 
   // Open immediately on construction, the way connectWebSocket used to.

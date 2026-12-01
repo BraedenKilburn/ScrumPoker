@@ -12,6 +12,9 @@ export class FakeSocket implements WebSocketLike {
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onclose: ((event: { code: number; reason: string }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
+  /** Mirrors the browser's CONNECTING (0) / OPEN (1) / CLOSING (2) / CLOSED (3). */
+  readyState = 0;
+  /** Frames actually delivered: only those sent while the socket was open. */
   sent: string[] = [];
   closedWith: { code?: number; reason?: string } | null = null;
 
@@ -20,14 +23,21 @@ export class FakeSocket implements WebSocketLike {
   }
 
   send(data: string) {
-    this.sent.push(data);
+    // Like a browser: sending while connecting throws, and a closing or
+    // closed socket silently discards the frame.
+    if (this.readyState === 0) {
+      throw new DOMException("Still in CONNECTING state.", "InvalidStateError");
+    }
+    if (this.readyState === 1) this.sent.push(data);
   }
 
   close(code?: number, reason?: string) {
     this.closedWith = { code, reason };
+    if (this.readyState < 2) this.readyState = 2;
   }
 
   emitOpen() {
+    this.readyState = 1;
     this.onopen?.();
   }
 
@@ -36,6 +46,7 @@ export class FakeSocket implements WebSocketLike {
   }
 
   emitClose(code: number, reason = "") {
+    this.readyState = 3;
     this.onclose?.({ code, reason });
   }
 }
