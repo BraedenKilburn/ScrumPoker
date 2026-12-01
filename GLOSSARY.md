@@ -49,9 +49,18 @@ remaining members must be told.
 When a room ends, for any reason, the server broadcasts `roomClosed`,
 then closes every socket still registered for the room with the close
 reason `Room closed`, drops the room's entry in the connection registry,
-and clears its Grace entries. Nothing from an ended room — a late close,
+and clears its Grace entries and its removal memory. Nothing from an ended room — a late close,
 a stray broadcast — lingers into a room later re-created under the same
 id. A client never reconnects after a `Room closed` close.
+
+**Removal memory.** `evict` remembers the removed member's name and
+session id for one Grace-period length, whether they were connected or
+absent. An arrival with that name *and* that session — the removed tab's
+own automatic reconnect — is sent `youWereRemoved`, closed with
+`Removed by admin`, and never registered. A different (or missing)
+session under the name is a fresh join: a deliberate rejoin from Home, or
+a different person. The room hears about a removal once
+(`participantRemoved`), never a later `userLeft`.
 
 ## Presence
 

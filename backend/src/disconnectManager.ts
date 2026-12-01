@@ -1,5 +1,13 @@
 type DisconnectEntry = {
   timer: unknown;
+  /** The departed socket's session id, kept so a removal can remember it. */
+  session?: string;
+};
+
+type RemovalEntry = {
+  timer: unknown;
+  session: string;
+  removedBy: string;
 };
 
 /**
@@ -25,6 +33,7 @@ const realTimers: Scheduler = {
  */
 export class DisconnectManager {
   private disconnected = new Map<string, Map<string, DisconnectEntry>>();
+  private removed = new Map<string, Map<string, RemovalEntry>>();
 
   constructor(private readonly scheduler: Scheduler = realTimers) {}
 
@@ -33,6 +42,7 @@ export class DisconnectManager {
     username: string,
     onExpiry: () => void,
     gracePeriodMs: number = 30_000,
+    session?: string,
   ): void {
     if (!this.disconnected.has(roomId)) {
       this.disconnected.set(roomId, new Map());
@@ -46,7 +56,7 @@ export class DisconnectManager {
       onExpiry();
     }, gracePeriodMs);
 
-    this.disconnected.get(roomId)!.set(username, { timer });
+    this.disconnected.get(roomId)!.set(username, { timer, session });
   }
 
   cancelDisconnect(roomId: string, username: string): boolean {
@@ -70,6 +80,61 @@ export class DisconnectManager {
     return this.disconnected.get(roomId)?.has(username) ?? false;
   }
 
+  /** The session id of a member inside their grace period, if it had one. */
+  absentSession(roomId: string, username: string): string | undefined {
+    return this.disconnected.get(roomId)?.get(username)?.session;
+  }
+
+  /**
+   * Remember that the admin removed this member's tab, so the tab's own
+   * automatic reconnect is refused rather than silently rejoining. The
+   * memory forgets itself after `ttlMs`. A missing session is never
+   * remembered, because it could never match an arrival anyway.
+   */
+  rememberRemoval(
+    roomId: string,
+    username: string,
+    session: string | undefined,
+    removedBy: string,
+    ttlMs: number = 30_000,
+  ): void {
+    if (!session) return;
+    this.forgetRemoval(roomId, username);
+
+    if (!this.removed.has(roomId)) {
+      this.removed.set(roomId, new Map());
+    }
+
+    const timer = this.scheduler.schedule(() => {
+      this.removed.get(roomId)?.delete(username);
+      if (this.removed.get(roomId)?.size === 0) {
+        this.removed.delete(roomId);
+      }
+    }, ttlMs);
+
+    this.removed.get(roomId)!.set(username, { timer, session, removedBy });
+  }
+
+  /**
+   * Who removed this name, if the arriving session is the removed tab.
+   * A different (or missing) session is someone choosing to join afresh.
+   */
+  removedBy(roomId: string, username: string, session: string | undefined): string | undefined {
+    const entry = this.removed.get(roomId)?.get(username);
+    if (!entry || !session || entry.session !== session) return undefined;
+    return entry.removedBy;
+  }
+
+  private forgetRemoval(roomId: string, username: string): void {
+    const roomRemovals = this.removed.get(roomId);
+    const entry = roomRemovals?.get(username);
+    if (!roomRemovals || !entry) return;
+
+    this.scheduler.cancel(entry.timer);
+    roomRemovals.delete(username);
+    if (roomRemovals.size === 0) this.removed.delete(roomId);
+  }
+
   /** Members inside their grace period across every room. */
   absentCount(): number {
     let total = 0;
@@ -77,14 +142,17 @@ export class DisconnectManager {
     return total;
   }
 
+  /** A room ended: drop its grace entries and its removal memory. */
   clearRoom(roomId: string): void {
-    const roomDisconnects = this.disconnected.get(roomId);
-    if (!roomDisconnects) return;
+    for (const registry of [this.disconnected, this.removed]) {
+      const entries = registry.get(roomId);
+      if (!entries) continue;
 
-    for (const entry of roomDisconnects.values()) {
-      this.scheduler.cancel(entry.timer);
+      for (const entry of entries.values()) {
+        this.scheduler.cancel(entry.timer);
+      }
+
+      registry.delete(roomId);
     }
-
-    this.disconnected.delete(roomId);
   }
 }

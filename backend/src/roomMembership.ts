@@ -104,7 +104,16 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
    * room that is gone; treating it as a fresh join recreates it.
    */
   function arrive(ws: Socket): void {
-    const { roomId, username } = ws.data;
+    const { roomId, username, session } = ws.data;
+
+    // The removed tab's own automatic reconnect: tell it why, and keep it
+    // out. A different session under the name is a deliberate fresh join.
+    const removedBy = disconnectManager.removedBy(roomId, username, session);
+    if (removedBy) {
+      broadcaster.reply(ws, { type: "youWereRemoved", data: { removedBy } });
+      ws.close(1000, CloseReason.RemovedByAdmin);
+      return;
+    }
 
     if (isSameTab(ws)) {
       const old = connectionManager.getConnection(roomId, username);
@@ -208,6 +217,7 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
           username,
           () => removeAndAnnounce(roomId, username),
           gracePeriodMs,
+          ws.data.session,
         );
         return;
     }
@@ -220,10 +230,18 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
    * Cancelling any pending grace entry is what keeps a removed member
    * from being announced twice: without it their timer still fires and
    * reports a userLeft for someone already gone.
+   *
+   * The removed tab's session is remembered for one grace-period length,
+   * so its own automatic reconnect is refused instead of rejoining.
    */
   function evict(roomId: string, actor: string, target: string): void {
     roomManager.removeParticipant(roomId, actor, target);
+
+    const session =
+      connectionManager.getConnection(roomId, target)?.data.session ??
+      disconnectManager.absentSession(roomId, target);
     disconnectManager.cancelDisconnect(roomId, target);
+    disconnectManager.rememberRemoval(roomId, target, session, actor, gracePeriodMs);
 
     // A member inside the grace period has no socket to notify or close,
     // but the room still hears about it now rather than 30s from now.
