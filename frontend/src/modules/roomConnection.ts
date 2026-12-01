@@ -5,6 +5,7 @@ import {
   type DeckId,
   type ReactionEmoji,
   type ServerMessage,
+  type SubmitVoteMessage,
 } from "@shared/types";
 
 export type ConnectionStatus = "connected" | "disconnected" | "reconnecting" | "failed";
@@ -45,7 +46,7 @@ export interface RoomConnectionConfig {
  * only ever in one room), so the session holds a single handle.
  */
 export interface RoomConnection {
-  submitVote(data: { vote?: string }): void;
+  submitVote(data: SubmitVoteMessage["data"]): void;
   revealVotes(): void;
   hideVotes(): void;
   lockVotes(): void;

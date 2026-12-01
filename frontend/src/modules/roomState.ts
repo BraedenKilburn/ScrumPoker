@@ -44,6 +44,16 @@ export function createRoomState({ me }: { me: Ref<string> }) {
   const votesVisible = ref(false);
   const votesLocked = ref(false);
   const deck = ref<DeckId>(defaultDeckId);
+  // The room's round as far as we know it; every own vote carries it so
+  // the server can drop a vote that was cast before a reset reached us.
+  let round = 0;
+
+  // Reset and vote-status messages never wind the round back: within one
+  // room it only goes up, and the admin's own clear may already have
+  // moved it past a message built before that clear.
+  function advanceRound(next: number) {
+    round = Math.max(round, next);
+  }
 
   const points = computed(() => decks[deck.value].cards);
   const deckLabel = computed(() => decks[deck.value].label);
@@ -91,6 +101,9 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     votesLocked.value = snapshot.locked;
     votesVisible.value = snapshot.revealed;
     deck.value = snapshot.deck;
+    // Adopted as-is, even if lower: a Snapshot may come from a room
+    // re-created under the same id, whose rounds start over.
+    round = snapshot.round;
   }
 
   /** Returns true when this snapshot reveals a round that was hidden. */
@@ -98,16 +111,19 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     const revealedNow = snapshot.revealed && !votesVisible.value;
     replaceVotes(snapshot.votes);
     votesVisible.value = snapshot.revealed;
+    advanceRound(snapshot.round);
     return revealedNow;
   }
 
   // Our own vote is optimistic: applied here before the server hears of
   // it, which is why memberVoted ignores its (masked) echo.
-  function setOwnVote(vote: string | undefined): { vote: string | undefined } | null {
+  function setOwnVote(
+    vote: string | undefined,
+  ): { vote: string | undefined; round: number } | null {
     if (votesLocked.value || !isVoter.value) return null;
     ownVote.value = vote;
     votes.value.set(me.value, vote);
-    return { vote };
+    return { vote, round };
   }
 
   /** Plays a card; the same card again withdraws. Null when refused. */
@@ -133,24 +149,31 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     votesLocked.value = false;
   }
 
-  /** The admin's own clear, applied before the server confirms it. */
+  /**
+   * The admin's own clear, applied before the server confirms it. The
+   * round moves on too: the server handles our clear before any vote we
+   * send after it, so that vote belongs to the next round.
+   */
   function clearRound() {
     resetRound();
+    advanceRound(round + 1);
   }
 
   /**
    * Returns true when the round was reset. Our own clear was already
    * applied by clearRound, so its echo is acknowledged, not replayed.
    */
-  function roundCleared(by: string) {
+  function roundCleared(by: string, newRound: number) {
+    advanceRound(newRound);
     if (by === me.value) return false;
     resetRound();
     return true;
   }
 
-  function deckChanged(next: DeckId) {
+  function deckChanged(next: DeckId, newRound: number) {
     deck.value = next;
     resetRound();
+    advanceRound(newRound);
   }
 
   function memberArrived(name: string, role: ParticipantRole) {

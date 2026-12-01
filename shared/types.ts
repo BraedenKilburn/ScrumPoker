@@ -159,8 +159,13 @@ export type CloseCode = (typeof CloseCode)[keyof typeof CloseCode];
 
 export type SubmitVoteMessage = {
   type: "submitVote";
-  /** An absent `vote` retracts: `{"type":"submitVote","data":{}}`. */
-  data: { vote?: string };
+  /**
+   * An absent `vote` retracts: `{"type":"submitVote","data":{}}`.
+   * `round` is the room round the vote was cast in; a vote from an
+   * earlier round is dropped. An absent `round` means the current round
+   * (clients from before rounds existed).
+   */
+  data: { vote?: string; round?: number };
 };
 
 export type RevealVotesMessage = {
@@ -228,6 +233,8 @@ export type JoinRoomSuccessMessage = {
     locked: boolean;
     revealed: boolean;
     deck: DeckId;
+    /** The room's current round; a vote carries it back. */
+    round: number;
   };
 };
 
@@ -254,13 +261,14 @@ export type RoomAlertEvent = { stream: string; sequence: number; actor: string }
 export type VoteStatusMessage = {
   event?: RoomAlertEvent;
   type: "voteStatus";
-  data: { revealed: boolean; votes: Record<string, string | null> };
+  data: { revealed: boolean; votes: Record<string, string | null>; round: number };
 };
 
 export type VotesClearedMessage = {
   event?: RoomAlertEvent;
   type: "votesCleared";
-  data: { clearedBy: string };
+  /** `round` is the new round the clear started. */
+  data: { clearedBy: string; round: number };
 };
 
 export type AdminTransferredMessage = {
@@ -316,7 +324,8 @@ export type UserReconnectedMessage = {
 export type DeckChangedMessage = {
   event?: RoomAlertEvent;
   type: "deckChanged";
-  data: { deck: DeckId };
+  /** `round` is the new round the deck change started. */
+  data: { deck: DeckId; round: number };
 };
 
 /**

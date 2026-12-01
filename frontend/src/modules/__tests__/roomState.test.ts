@@ -13,6 +13,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     locked: false,
     revealed: false,
     deck: "fibonacci",
+    round: 0,
     ...overrides,
   };
 }
@@ -57,15 +58,19 @@ describe("adoptVoteSnapshot", () => {
     const { room } = roomAs("alice");
     room.adoptSnapshot(snapshot({ participants: { alice: "5", bob: "?" } }));
 
-    expect(room.adoptVoteSnapshot({ revealed: true, votes: { alice: "5", bob: "8" } })).toBe(true);
+    expect(
+      room.adoptVoteSnapshot({ revealed: true, votes: { alice: "5", bob: "8" }, round: 0 }),
+    ).toBe(true);
     expect(room.members.value.map((m) => m.point)).toEqual(["5", "8"]);
     expect(room.votesVisible.value).toBe(true);
 
     // A repeated reveal (e.g. reconnect replay) is not a new reveal.
-    expect(room.adoptVoteSnapshot({ revealed: true, votes: { alice: "5", bob: "8" } })).toBe(false);
-    expect(room.adoptVoteSnapshot({ revealed: false, votes: { alice: "5", bob: "?" } })).toBe(
-      false,
-    );
+    expect(
+      room.adoptVoteSnapshot({ revealed: true, votes: { alice: "5", bob: "8" }, round: 0 }),
+    ).toBe(false);
+    expect(
+      room.adoptVoteSnapshot({ revealed: false, votes: { alice: "5", bob: "?" }, round: 0 }),
+    ).toBe(false);
     expect(room.votesVisible.value).toBe(false);
   });
 
@@ -73,7 +78,7 @@ describe("adoptVoteSnapshot", () => {
     const { room } = roomAs("alice");
     room.adoptSnapshot(snapshot({ participants: { alice: "5" } }));
 
-    room.adoptVoteSnapshot({ revealed: false, votes: { alice: null } });
+    room.adoptVoteSnapshot({ revealed: false, votes: { alice: null }, round: 0 });
 
     expect(room.ownVote.value).toBeUndefined();
   });
@@ -97,7 +102,7 @@ describe("castOwnVote", () => {
     const { room } = roomAs("alice");
     room.adoptSnapshot(snapshot({ participants: { alice: null, bob: null } }));
 
-    expect(room.castOwnVote("5")).toEqual({ vote: "5" });
+    expect(room.castOwnVote("5")).toEqual({ vote: "5", round: 0 });
     expect(room.ownVote.value).toBe("5");
     expect(room.members.value[0].point).toBe("5");
   });
@@ -106,7 +111,7 @@ describe("castOwnVote", () => {
     const { room } = roomAs("alice");
     room.adoptSnapshot(snapshot({ participants: { alice: "5" } }));
 
-    expect(room.castOwnVote("5")).toEqual({ vote: undefined });
+    expect(room.castOwnVote("5")).toEqual({ vote: undefined, round: 0 });
     expect(room.ownVote.value).toBeUndefined();
     expect(room.members.value[0].point).toBeUndefined();
   });
@@ -129,7 +134,7 @@ describe("withdrawOwnVote", () => {
     const { room } = roomAs("alice");
     room.adoptSnapshot(snapshot({ participants: { alice: "5" } }));
 
-    expect(room.withdrawOwnVote()).toEqual({ vote: undefined });
+    expect(room.withdrawOwnVote()).toEqual({ vote: undefined, round: 0 });
     expect(room.ownVote.value).toBeUndefined();
     expect(room.members.value[0].point).toBeUndefined();
   });
@@ -197,7 +202,7 @@ describe("round reset", () => {
   it("roundCleared by another admin resets the round and reports it", () => {
     const room = roundInProgress("alice");
 
-    expect(room.roundCleared("admin")).toBe(true);
+    expect(room.roundCleared("admin", 1)).toBe(true);
 
     expectFreshRound(room);
   });
@@ -205,9 +210,13 @@ describe("round reset", () => {
   it("roundCleared acknowledges our own clear without replaying it", () => {
     const room = roundInProgress("admin");
     room.clearRound();
-    room.adoptVoteSnapshot({ revealed: false, votes: { admin: null, alice: "?", bob: null } });
+    room.adoptVoteSnapshot({
+      revealed: false,
+      votes: { admin: null, alice: "?", bob: null },
+      round: 0,
+    });
 
-    expect(room.roundCleared("admin")).toBe(false);
+    expect(room.roundCleared("admin", 1)).toBe(false);
 
     // The vote alice cast after our clear survives the late echo.
     expect(room.members.value.find((m) => m.name === "alice")?.point).toBe("?");
@@ -216,11 +225,82 @@ describe("round reset", () => {
   it("deckChanged switches the deck and resets the round", () => {
     const room = roundInProgress("alice");
 
-    room.deckChanged("tshirt");
+    room.deckChanged("tshirt", 1);
 
     expect(room.deck.value).toBe("tshirt");
     expect(room.points.value).toEqual(decks.tshirt.cards);
     expectFreshRound(room);
+  });
+});
+
+describe("round", () => {
+  /** A seated voter in a room at the given round. */
+  function seatedAt(round: number, me = "alice") {
+    const { room } = roomAs(me);
+    room.adoptSnapshot(snapshot({ participants: { [me]: null, bob: null }, round }));
+    return room;
+  }
+
+  it("is adopted from the Snapshot", () => {
+    expect(seatedAt(4).castOwnVote("5")).toEqual({ vote: "5", round: 4 });
+  });
+
+  it("is adopted from a later Snapshot even when it is lower — a re-created room starts over", () => {
+    const room = seatedAt(4);
+
+    room.adoptSnapshot(snapshot({ participants: { alice: null }, round: 0 }));
+
+    expect(room.castOwnVote("5")).toEqual({ vote: "5", round: 0 });
+  });
+
+  it("is adopted from a vote status", () => {
+    const room = seatedAt(1);
+
+    room.adoptVoteSnapshot({ revealed: true, votes: { alice: null, bob: "8" }, round: 2 });
+
+    expect(room.castOwnVote("5")).toEqual({ vote: "5", round: 2 });
+  });
+
+  it("is adopted from another admin's clear", () => {
+    const room = seatedAt(1);
+
+    room.roundCleared("admin", 2);
+
+    expect(room.castOwnVote("5")).toEqual({ vote: "5", round: 2 });
+  });
+
+  it("is adopted from a deck change", () => {
+    const room = seatedAt(1);
+
+    room.deckChanged("tshirt", 2);
+
+    expect(room.castOwnVote("M")).toEqual({ vote: "M", round: 2 });
+  });
+
+  it("goes up with the admin's own clear, so a vote cast before the echo counts in the new round", () => {
+    const room = seatedAt(1, "admin");
+
+    room.clearRound();
+    expect(room.castOwnVote("5")).toEqual({ vote: "5", round: 2 });
+
+    room.roundCleared("admin", 2);
+    expect(room.castOwnVote("8")).toEqual({ vote: "8", round: 2 });
+  });
+
+  it("is not wound back by a vote status built before the admin's own clear", () => {
+    const room = seatedAt(1, "admin");
+
+    room.clearRound();
+    room.adoptVoteSnapshot({ revealed: false, votes: { admin: null, bob: null }, round: 1 });
+
+    expect(room.castOwnVote("5")).toEqual({ vote: "5", round: 2 });
+  });
+
+  it("is returned with a withdrawal", () => {
+    const room = seatedAt(3);
+    room.castOwnVote("5");
+
+    expect(room.withdrawOwnVote()).toEqual({ vote: undefined, round: 3 });
   });
 });
 
@@ -427,7 +507,7 @@ describe("tally", () => {
     expect(room.hasVotes.value).toBe(true);
     expect(room.adminUsername.value).toBe("bob");
 
-    room.roundCleared("bob");
+    room.roundCleared("bob", 1);
 
     expect(room.votedCount.value).toBe(0);
     expect(room.hasVotes.value).toBe(false);
@@ -444,7 +524,7 @@ describe("seat", () => {
     room.adoptSnapshot(snapshot({ participants: { alice: null } }));
 
     expect(room.isVoter.value).toBe(true);
-    expect(room.castOwnVote("5")).toEqual({ vote: "5" });
+    expect(room.castOwnVote("5")).toEqual({ vote: "5", round: 0 });
   });
 
   it("never seats a spectator as a voter", () => {
