@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ServerMessage } from "@shared/types";
+import { CloseReason, type ServerMessage } from "@shared/types";
 import {
   createRoomConnection,
   type ConnectionStatus,
@@ -190,6 +190,19 @@ describe("createRoomConnection", () => {
       const { latest, messages, statuses, sockets } = setup();
 
       latest().emitClose(1000, "Removed by admin");
+      vi.advanceTimersByTime(60_000);
+
+      expect(messages).toEqual([]);
+      expect(statuses).toEqual([]);
+      expect(sockets).toHaveLength(1);
+    });
+  });
+
+  describe("room closed", () => {
+    it("a Room closed close does not reconnect; the roomClosed message already sent the member Home", () => {
+      const { latest, messages, statuses, sockets } = setup();
+
+      latest().emitClose(1000, CloseReason.RoomClosed);
       vi.advanceTimersByTime(60_000);
 
       expect(messages).toEqual([]);

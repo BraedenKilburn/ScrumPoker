@@ -40,7 +40,7 @@ export interface RoomConnectionConfig {
 /**
  * One live room connection. Owns the whole reconnect state machine —
  * exponential backoff, attempt cap, intentional-close suppression, the
- * username-taken and removed-by-admin close paths — behind named senders
+ * username-taken, removed-by-admin and room-closed close paths — behind named senders
  * and a small lifecycle surface. There is exactly one per room (a tab is
  * only ever in one room), so the session holds a single handle.
  */
@@ -123,6 +123,10 @@ export function createRoomConnection(config: RoomConnectionConfig): RoomConnecti
 
       // Removed by admin comes with its own notification in the room view
       if (event.reason === CloseReason.RemovedByAdmin) return;
+
+      // The room ended: its roomClosed message already sent the member Home.
+      // Reconnecting would silently drop them into a re-created room.
+      if (event.reason === CloseReason.RoomClosed) return;
 
       // Username taken — no reconnection
       if (event.code === CloseCode.UsernameTaken) {

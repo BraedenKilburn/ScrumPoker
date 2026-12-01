@@ -73,12 +73,22 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
       return;
     }
 
-    // Grace timers must never outlive the room they would fire against.
-    disconnectManager.clearRoom(roomId);
+    closeRoom(roomId);
+  }
+
+  /**
+   * End a room: tell everyone, then close every socket still attached and
+   * drop its registry entry, so nothing from it (a late close, a stray
+   * broadcast) reaches a room later re-created under the same id. Grace
+   * timers must never outlive the room they would fire against either.
+   */
+  function closeRoom(roomId: string): void {
     broadcaster.toRoom(roomId, {
       type: "roomClosed",
       data: { reason: "Admin left the room" },
     });
+    connectionManager.closeRoom(roomId, CloseReason.RoomClosed);
+    disconnectManager.clearRoom(roomId);
   }
 
   /**
@@ -90,7 +100,12 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
   function arrive(ws: Socket): void {
     const { roomId, username } = ws.data;
 
-    if (disconnectManager.isDisconnected(roomId, username) && roomManager.roomExists(roomId)) {
+    // Only a roster member's grace entry is honoured; isUserInRoom also
+    // implies the room still exists.
+    if (
+      disconnectManager.isDisconnected(roomId, username) &&
+      roomManager.isUserInRoom(roomId, username)
+    ) {
       disconnectManager.cancelDisconnect(roomId, username);
 
       ws.subscribe(roomId);
@@ -131,13 +146,19 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
     const { roomId, username } = ws.data;
     if (!roomId || !username) return;
 
+    // Socket identity first: only the member's current socket can change
+    // their presence or membership. A late close from a socket that was
+    // replaced, or that belonged to a room which has since ended, changes
+    // nothing — not the registry, not the roster, no announcement.
+    if (connectionManager.getConnection(roomId, username) !== ws) return;
+
     const departure = classify(roomId, username, code, reason);
 
     // The join was rejected before the connection was ever registered,
     // so there is nothing to unwind.
     if (departure === "usernameTaken") return;
 
-    connectionManager.removeConnection(roomId, username);
+    connectionManager.removeConnection(roomId, username, ws);
 
     switch (departure) {
       case "adminLeft":
@@ -152,6 +173,9 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
         return;
 
       case "lost":
+        // A grace period only ever holds a seat that exists.
+        if (!roomManager.isUserInRoom(roomId, username)) return;
+
         broadcaster.toRoom(roomId, { type: "userDisconnected", data: { username } });
 
         disconnectManager.markDisconnected(
