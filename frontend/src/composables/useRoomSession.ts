@@ -84,7 +84,13 @@ export function useRoomSession(
   });
   const isMissingUsername = computed(() => !username.value);
 
+  const isConnected = computed(() => connectionStatus.value === "connected");
+
+  // Idempotent: a double submit of the join form must not open a second
+  // connection — the server would refuse it as a taken name and the first
+  // one would leak, still holding the name in the room.
   function connect() {
+    if (connection) return;
     connection = createRoomConnection({
       url: wsUrl.value,
       onMessage: handleWebSocketMessage,
@@ -226,27 +232,35 @@ export function useRoomSession(
     connect();
   }
 
+  // Votes and admin actions are refused up front unless the connection is
+  // live: a send while reconnecting goes nowhere, and an optimistic change
+  // would linger on screen until the next Snapshot.
   function toggleVoteVisibility() {
+    if (!isConnected.value) return;
     if (room.votesVisible.value) connection?.hideVotes();
     else connection?.revealVotes();
   }
 
   function toggleVoteLock() {
+    if (!isConnected.value) return;
     if (room.votesLocked.value) connection?.unlockVotes();
     else connection?.lockVotes();
   }
 
   function vote(point: string) {
+    if (!isConnected.value) return;
     const cast = room.castOwnVote(point);
     if (cast) connection?.submitVote(cast);
   }
 
   function clearMyVote() {
+    if (!isConnected.value) return;
     const cast = room.withdrawOwnVote();
     if (cast) connection?.submitVote(cast);
   }
 
   function clearAllVotes() {
+    if (!isConnected.value) return;
     connection?.clearVotes();
     room.clearRound();
   }
@@ -256,12 +270,14 @@ export function useRoomSession(
   }
 
   function makeAdmin(name: string) {
+    if (!isConnected.value) return;
     if (!room.isAdmin.value || name === room.adminUsername.value) return;
     connection?.transferAdmin(name);
     adminSheetOpen.value = false;
   }
 
   function handleRemoveParticipant(name: string) {
+    if (!isConnected.value) return;
     if (!room.isAdmin.value || name === username.value) return;
     connection?.removeParticipant(name);
   }
@@ -281,6 +297,7 @@ export function useRoomSession(
   }
 
   function changeDeck(deck: DeckId) {
+    if (!isConnected.value) return;
     connection?.changeDeck(deck);
   }
 
@@ -305,6 +322,7 @@ export function useRoomSession(
     deckLabel: room.deckLabel,
     hasVotes: room.hasVotes,
     isAdmin: room.isAdmin,
+    isConnected,
     isMissingUsername,
     isSpectator: room.isSpectator,
     isVoter: room.isVoter,

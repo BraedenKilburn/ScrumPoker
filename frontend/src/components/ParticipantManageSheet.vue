@@ -12,6 +12,8 @@ const props = defineProps<{
   visible: boolean;
   members: RoomMember[];
   spectators?: SpectatorMember[];
+  /** True while the room isn't connected: management actions would go nowhere. */
+  disabled?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -62,7 +64,7 @@ const manageableMembers = computed(() => [
             </span>
             <button
               class="icon-btn"
-              :disabled="m.isAdmin"
+              :disabled="m.isAdmin || disabled"
               :title="m.isAdmin ? 'Already admin' : 'Make admin'"
               @click="emit('transferAdmin', m.name)"
             >
@@ -71,6 +73,7 @@ const manageableMembers = computed(() => [
             <button
               class="icon-btn danger"
               title="Remove participant"
+              :disabled="disabled"
               @click="emit('removeParticipant', m.name)"
             >
               <TrashIcon class="pi" />
