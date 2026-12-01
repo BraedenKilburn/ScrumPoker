@@ -64,6 +64,8 @@ export const server = Bun.serve<WebSocketData>({
     const deck = deckParam && isDeckId(deckParam) ? deckParam : undefined;
     const roleParam = url.searchParams.get("role");
     const role = roleParam && isParticipantRole(roleParam) ? roleParam : undefined;
+    // An empty or missing session never matches, so it can't take over a seat.
+    const session = url.searchParams.get("session") || undefined;
 
     // Normalized here so the socket and the probe above agree, whatever
     // the client sent. Everything downstream reads ws.data.roomId.
@@ -71,7 +73,7 @@ export const server = Bun.serve<WebSocketData>({
 
     if (!username) return new Response("Username is required", { status: 400 });
     if (!roomId) return new Response("Room ID is required", { status: 400 });
-    if (server.upgrade(req, { data: { username, roomId, deck, role } })) return;
+    if (server.upgrade(req, { data: { username, roomId, deck, role, session } })) return;
 
     logger.error(`Upgrade failed`, { roomId });
     return new Response("Upgrade failed", { status: 500 });

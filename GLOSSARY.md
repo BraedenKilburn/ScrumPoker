@@ -74,6 +74,17 @@ left over from a room that ended — is ignored by `depart`: no registry
 change, no announcement, no Grace entry. A Grace entry is only ever
 created, or honoured on arrival, for a member on the roster.
 
+Each tab carries a **session id** on its connect URL (`session`): random,
+kept in `sessionStorage` per Room id so it survives a reload, and dropped
+on a deliberate leave. The member's session is the one on their current
+socket. It is not authentication — it only tells "this tab again" from
+"someone else with this name". An arrival under a name with a live socket
+**and** a matching session is a **takeover**: the new socket becomes
+current and gets a Snapshot, the old one is closed with reason
+`Superseded`, and the room hears nothing because Presence never lapsed. A
+different or missing session is refused with `4001`. A Grace-period
+reconnect accepts any session, which becomes the member's.
+
 ## Grace period
 
 The 30 seconds after an unexpected socket close during which a member
@@ -104,6 +115,7 @@ from any other socket is stale and changes nothing (see
 | --------------- | -------------------------- | -------------------------------------------------------------- |
 | (stale)         | not the current socket     | silent — nothing changes                                       |
 | `usernameTaken` | close code `4001`          | silent — nothing was registered                                |
+| `superseded`    | reason `Superseded`        | silent — the takeover already ran                              |
 | `evicted`       | reason `Removed by admin`  | silent — `evict` already announced                             |
 | `left`          | reason `User left room`    | admin: `roomClosed`, room destroyed; others: `userLeft`, no grace period |
 | `lost`          | anything else              | `userDisconnected` → grace period, **admin included**         |
@@ -111,7 +123,9 @@ from any other socket is stale and changes nothing (see
 The order matters and is asserted: socket identity first, then the
 reason, and only then the role — the role only decides what a `left`
 (or a Grace expiry) means, never which reason applies, so an admin's
-reload is `lost`, not a room closing. The reason strings and the close
+reload is `lost`, not a room closing. A superseded socket's late close
+is normally stopped by the identity check already; `superseded` only
+makes that intent explicit. The reason strings and the close
 codes are the wire contract (`CloseReason`, `CloseCode` in
 `shared/types.ts`) — both the frontend and the backend import them
 rather than repeating literals, because a typo would silently

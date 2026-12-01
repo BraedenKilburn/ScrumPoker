@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { CloseReason, type ServerMessage } from "@shared/types";
+import { CloseCode, CloseReason, type ServerMessage } from "@shared/types";
 
 /**
  * The one suite that drives the real entrypoint: Bun's fetch handler, the
@@ -65,6 +65,17 @@ function next(socket: WebSocket, type: ServerMessage["type"]) {
         clearTimeout(timer);
         resolve(msg);
       }
+    });
+  });
+}
+
+/** Resolve with the close frame the socket receives. */
+function closeOf(socket: WebSocket) {
+  return new Promise<{ code: number; reason: string }>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timed out waiting for close")), 2000);
+    socket.addEventListener("close", (event) => {
+      clearTimeout(timer);
+      resolve({ code: event.code, reason: event.reason });
     });
   });
 }
@@ -186,6 +197,40 @@ describe("server", () => {
 
       newAdmin.socket.close();
       newVoter.socket.close();
+    });
+  });
+
+  describe("same-tab reconnect", () => {
+    test("a same-session reconnect while the first socket is open takes over its seat", async () => {
+      const room = "takeover";
+      const admin = await join({ roomId: room, username: "admin" });
+      const first = await join({ roomId: room, username: "voter", session: "tab-1" });
+      const firstClose = closeOf(first.socket);
+
+      const second = await join({ roomId: room, username: "voter", session: "tab-1" });
+
+      expect(await firstClose).toEqual({ code: 1000, reason: CloseReason.Superseded });
+
+      // The new socket is the one the room reaches.
+      const reveal = next(second.socket, "voteStatus");
+      admin.socket.send(JSON.stringify({ type: "revealVotes" }));
+      expect(await reveal).toMatchObject({ type: "voteStatus", data: { revealed: true } });
+
+      admin.socket.close();
+      second.socket.close();
+    });
+
+    test("a different session under a live name is refused with UsernameTaken", async () => {
+      const room = "takeover-refused";
+      const first = await join({ roomId: room, username: "admin", session: "tab-1" });
+
+      const other = new WebSocket(wsUrl({ roomId: room, username: "admin", session: "tab-2" }));
+      const { code } = await closeOf(other);
+
+      expect(code).toBe(CloseCode.UsernameTaken);
+      expect(first.socket.readyState).toBe(WebSocket.OPEN);
+
+      first.socket.close();
     });
   });
 

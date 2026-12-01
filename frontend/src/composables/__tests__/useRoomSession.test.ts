@@ -89,6 +89,7 @@ let useRoomSession: typeof import("../useRoomSession").useRoomSession;
 
 beforeAll(async () => {
   vi.stubGlobal("localStorage", new MemoryStorage());
+  vi.stubGlobal("sessionStorage", new MemoryStorage());
   localStorage.setItem("sound-cues-enabled", "true");
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("AudioContext", FakeAudioContext);
@@ -103,6 +104,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   localStorage.setItem("sound-cues-enabled", "true");
   FakeSocket.instances = [];
   audioStarts.length = 0;
@@ -212,6 +214,70 @@ describe("useRoomSession joining", () => {
     session.join();
 
     expect(FakeSocket.instances).toHaveLength(1);
+  });
+});
+
+describe("useRoomSession session id", () => {
+  const sessionOf = (socket: FakeSocket) => socket.url.searchParams.get("session");
+
+  it("is created on join and sent on the connect URL", () => {
+    const session = useRoomSession("room1");
+    session.usernameModel.value = "voter";
+    session.join();
+
+    expect(sessionOf(FakeSocket.instances[0]!)).toMatch(/\S{16,}/);
+  });
+
+  it("is replayed by auto-reconnect, including after a deck change", () => {
+    vi.useFakeTimers();
+    try {
+      const { session, socket } = joinedRoom("admin", { admin: null });
+      const id = sessionOf(socket);
+
+      socket.emitClose(1006);
+      vi.advanceTimersByTime(1000);
+      expect(sessionOf(FakeSocket.instances.at(-1)!)).toBe(id);
+
+      FakeSocket.instances.at(-1)!.emitOpen();
+      session.changeDeck("tshirt");
+      FakeSocket.instances.at(-1)!.emitMessage({
+        type: "deckChanged",
+        data: { deck: "tshirt" },
+      });
+      FakeSocket.instances.at(-1)!.emitClose(1006);
+      vi.advanceTimersByTime(1000);
+      expect(sessionOf(FakeSocket.instances.at(-1)!)).toBe(id);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("survives a reload of the tab", () => {
+    const first = joinedRoom("voter", { voter: null });
+
+    // A reload builds a fresh session; sessionStorage is all that carries over.
+    setActivePinia(createPinia());
+    const reloaded = joinedRoom("voter", { voter: null });
+
+    expect(sessionOf(reloaded.socket)).toBe(sessionOf(first.socket));
+  });
+
+  it("is removed on teardown, so rejoining uses a fresh one", () => {
+    const first = joinedRoom("voter", { voter: null });
+    first.session.teardownRoomSession();
+
+    const rejoined = joinedRoom("voter", { voter: null });
+
+    expect(sessionOf(rejoined.socket)).not.toBe(sessionOf(first.socket));
+  });
+
+  it("is kept per room", () => {
+    useRootStore().setUsername("voter");
+    useRoomSession("room1");
+    useRoomSession("room2");
+    const [one, two] = FakeSocket.instances;
+
+    expect(sessionOf(one!)).not.toBe(sessionOf(two!));
   });
 });
 

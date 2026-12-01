@@ -43,10 +43,11 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
    * grace period like anyone else. Callers check socket identity first, so
    * a stale socket never gets this far.
    */
-  type DepartureReason = "usernameTaken" | "evicted" | "left" | "lost";
+  type DepartureReason = "usernameTaken" | "superseded" | "evicted" | "left" | "lost";
 
   function classify(code: number, reason: string): DepartureReason {
     if (code === CloseCode.UsernameTaken) return "usernameTaken";
+    if (reason === CloseReason.Superseded) return "superseded";
     if (reason === CloseReason.RemovedByAdmin) return "evicted";
     if (reason === CloseReason.UserLeft) return "left";
     return "lost";
@@ -86,13 +87,37 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
   }
 
   /**
-   * A socket opened for a member: either a reconnect inside the grace
-   * period, or a fresh join. The room-existence check matters because a
+   * The arriving socket is the same tab as the member's live one: the tab
+   * reconnected while the server still holds its old (often dead) socket.
+   * A missing session never matches.
+   */
+  function isSameTab(ws: Socket): boolean {
+    const { roomId, username, session } = ws.data;
+    const current = connectionManager.getConnection(roomId, username);
+    return !!session && !!current && current.data.session === session;
+  }
+
+  /**
+   * A socket opened for a member: a takeover of the same tab's live seat,
+   * a reconnect inside the grace period, or a fresh join. The room-existence check matters because a
    * reconnect into a destroyed room would otherwise try to snapshot a
    * room that is gone; treating it as a fresh join recreates it.
    */
   function arrive(ws: Socket): void {
     const { roomId, username } = ws.data;
+
+    if (isSameTab(ws)) {
+      const old = connectionManager.getConnection(roomId, username);
+
+      // Register first, so the old socket's close lands as a stale one.
+      ws.subscribe(roomId);
+      connectionManager.registerConnection(roomId, username, ws);
+      old?.close(1000, CloseReason.Superseded);
+
+      // Presence never lapsed, so the room hears nothing.
+      broadcaster.reply(ws, joinRoomSuccessMessage(roomId, roomManager, username));
+      return;
+    }
 
     // Only a roster member's grace entry is honoured; isUserInRoom also
     // implies the room still exists.
@@ -163,6 +188,11 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
 
       case "evicted":
         // evict() already dropped them from the roster and told the room.
+        return;
+
+      case "superseded":
+        // The takeover already happened; the socket-identity guard above
+        // normally stops this close before it gets here.
         return;
 
       case "lost":
