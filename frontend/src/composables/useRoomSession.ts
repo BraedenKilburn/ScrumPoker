@@ -173,6 +173,9 @@ export function useRoomSession(
       case "userVoted":
         room.memberVoted(msg.data.username, msg.data.vote);
         break;
+      case "ownVote":
+        room.ownVoteConfirmed(msg.data.vote, msg.data.round);
+        break;
       case "voteStatus":
         if (room.adoptVoteSnapshot(msg.data)) notifications.reveal(msg.event);
         break;

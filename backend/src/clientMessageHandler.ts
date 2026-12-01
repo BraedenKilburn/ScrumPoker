@@ -45,21 +45,51 @@ export function createClientMessageHandler(deps: ClientMessageHandlerDeps) {
     }));
   }
 
+  function recordVote(
+    roomId: string,
+    username: string,
+    { vote, round }: { vote?: string; round?: number },
+  ): void {
+    // A vote cast before a reset (clear or deck change) belongs to a round
+    // that is over; counting it would leak the previous story's estimate
+    // into this one. Dropped without a broadcast — the voter's ownVote
+    // reply carries the round it missed. An absent round means "current"
+    // (tabs opened before rounds existed).
+    if (round !== undefined && round < roomManager.getRoomRound(roomId)) return;
+
+    roomManager.submitVote(roomId, username, vote ?? null);
+    broadcaster.toRoom(roomId, userVotedMessage(roomId, username, roomManager));
+  }
+
+  // Voters only: a spectator or a socket no longer in the roster has no
+  // recorded vote to confirm.
+  function replyOwnVote(ws: Socket): void {
+    const { roomId, username } = ws.data;
+    if (!roomManager.isUserInRoom(roomId, username) || roomManager.isSpectator(roomId, username)) {
+      return;
+    }
+    const vote = roomManager.voteSnapshot(roomId, username).get(username) ?? null;
+    broadcaster.reply(ws, {
+      type: "ownVote",
+      data: { vote, round: roomManager.getRoomRound(roomId) },
+    });
+  }
+
   function dispatch(ws: Socket, msg: ClientMessage): void {
     const { roomId, username } = ws.data;
 
     switch (msg.type) {
       case "submitVote": {
-        // A vote cast before a reset (clear or deck change) belongs to a
-        // round that is over; counting it would leak the previous story's
-        // estimate into this one. Dropped silently — the voter's client
-        // already reset its own hand on the reset message. An absent
-        // round means "current" (tabs opened before rounds existed).
-        const { round } = msg.data;
-        if (round !== undefined && round < roomManager.getRoomRound(roomId)) break;
-
-        roomManager.submitVote(roomId, username, msg.data.vote ?? null);
-        broadcaster.toRoom(roomId, userVotedMessage(roomId, username, roomManager));
+        // Every exit answers the voter with the vote the room recorded for
+        // them, so an optimistic hand that was refused or overtaken by a
+        // reveal settles on the room's record. A refusal still gets its
+        // error reply first.
+        try {
+          recordVote(roomId, username, msg.data);
+        } catch (error) {
+          replyError(ws, (error as Error).message);
+        }
+        replyOwnVote(ws);
         break;
       }
 

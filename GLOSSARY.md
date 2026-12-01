@@ -182,6 +182,15 @@ given — a room re-created under the same id starts over at 0. A
 and an admin's own clear moves it on before the echo arrives: the server
 handles that clear before any vote the admin sends after it.
 
+The own vote is **confirmed** by the server: every `submitVote` is
+answered with `ownVote { vote, round }`, the vote the room recorded for
+the voter. Room state adopts it (`ownVoteConfirmed`) when its round is
+the replica's current round, and ignores it otherwise — a reply from an
+earlier round describes a hand a reset has since cleared. So once
+messages settle, the voter's own vote is the room's record: a vote
+refused because voting locked is rolled back, and one a reveal built
+before the vote landed had deselected is restored.
+
 _Avoid_: store (the container, not the concept).
 
 ## Broadcast audience
@@ -213,6 +222,12 @@ explicitly gates the two optimistic actions when their echoes return:
 adopting the hidden room payload, and an admin acknowledges its own clear
 without replaying the reset or new-round cue. Clears by another admin
 still apply the reset and play the cue.
+
+`ownVote` uses the **sender** audience: it answers every `submitVote`
+— accepted, refused because voting is locked (alongside the `error`
+reply), or dropped as a stale round — and is the authority on the
+voter's own vote (see [Room state](#room-state)). It is not sent to
+spectators, who have no vote.
 
 `toRoomExcept` remains for membership arrivals (`userJoined` and
 `userReconnected`): the arriving member gets an authoritative

@@ -83,7 +83,25 @@ describe("clientMessageHandler", () => {
           roomId: "room1",
           msg: { type: "userVoted", data: { username: "voter", vote: "?" } },
         },
+        {
+          to: "reply",
+          ws: voter,
+          msg: { type: "ownVote", data: { vote: "5", round: 0 } },
+        },
       ]);
+    });
+
+    test("an accepted withdrawal is confirmed to the voter alone", () => {
+      const { calls, send, voter } = setup();
+
+      send(voter, { type: "submitVote", data: { vote: "5" } });
+      send(voter, { type: "submitVote", data: {} });
+
+      expect(calls.at(-1)).toEqual({
+        to: "reply",
+        ws: voter,
+        msg: { type: "ownVote", data: { vote: null, round: 0 } },
+      });
     });
 
     test("broadcasts the real vote to the whole room once votes are revealed", () => {
@@ -92,7 +110,7 @@ describe("clientMessageHandler", () => {
       send(admin, { type: "revealVotes" });
       send(voter, { type: "submitVote", data: { vote: "8" } });
 
-      expect(calls.at(-1)).toEqual({
+      expect(calls.at(-2)).toEqual({
         to: "room",
         roomId: "room1",
         msg: { type: "userVoted", data: { username: "voter", vote: "8" } },
@@ -109,6 +127,11 @@ describe("clientMessageHandler", () => {
           to: "reply",
           ws: voter,
           msg: { type: "error", data: { message: "Invalid vote value" } },
+        },
+        {
+          to: "reply",
+          ws: voter,
+          msg: { type: "ownVote", data: { vote: null, round: 0 } },
         },
       ]);
     });
@@ -127,7 +150,7 @@ describe("clientMessageHandler", () => {
       ]);
     });
 
-    test("a vote cast in an earlier round is dropped: not recorded, not broadcast", () => {
+    test("a vote cast in an earlier round is dropped and only answered with ownVote", () => {
       const { roomManager, calls, send, admin, voter } = setup();
 
       send(admin, { type: "clearVotes" });
@@ -135,7 +158,13 @@ describe("clientMessageHandler", () => {
       send(voter, { type: "submitVote", data: { vote: "5", round: 0 } });
 
       expect(roomManager.voteSnapshot("room1", "voter").get("voter")).toBeNull();
-      expect(calls.length).toBe(callsBefore);
+      expect(calls.slice(callsBefore)).toEqual([
+        {
+          to: "reply",
+          ws: voter,
+          msg: { type: "ownVote", data: { vote: null, round: 1 } },
+        },
+      ]);
     });
 
     test("a vote cast in the current round is recorded and broadcast", () => {
@@ -145,7 +174,7 @@ describe("clientMessageHandler", () => {
       send(voter, { type: "submitVote", data: { vote: "5", round: 1 } });
 
       expect(roomManager.voteSnapshot("room1", "voter").get("voter")).toBe("5");
-      expect(calls.at(-1)).toEqual({
+      expect(calls.at(-2)).toEqual({
         to: "room",
         roomId: "room1",
         msg: { type: "userVoted", data: { username: "voter", vote: "?" } },
@@ -159,7 +188,7 @@ describe("clientMessageHandler", () => {
       send(voter, { type: "submitVote", data: { vote: "5" } });
 
       expect(roomManager.voteSnapshot("room1", "voter").get("voter")).toBe("5");
-      expect(calls.at(-1)).toMatchObject({ to: "room", msg: { type: "userVoted" } });
+      expect(calls.at(-2)).toMatchObject({ to: "room", msg: { type: "userVoted" } });
     });
 
     test("a stale-round retraction does not clear the current round's vote", () => {
@@ -172,17 +201,26 @@ describe("clientMessageHandler", () => {
       expect(roomManager.voteSnapshot("room1", "voter").get("voter")).toBe("5");
     });
 
-    test("rejects votes while the room is locked", () => {
+    test("a vote while locked is refused with an error and answered with the recorded vote", () => {
       const { calls, send, admin, voter } = setup();
 
+      send(voter, { type: "submitVote", data: { vote: "3" } });
       send(admin, { type: "lockVotes" });
+      const callsBefore = calls.length;
       send(voter, { type: "submitVote", data: { vote: "5" } });
 
-      expect(calls.at(-1)).toEqual({
-        to: "reply",
-        ws: voter,
-        msg: { type: "error", data: { message: "Votes are locked" } },
-      });
+      expect(calls.slice(callsBefore)).toEqual([
+        {
+          to: "reply",
+          ws: voter,
+          msg: { type: "error", data: { message: "Votes are locked" } },
+        },
+        {
+          to: "reply",
+          ws: voter,
+          msg: { type: "ownVote", data: { vote: "3", round: 0 } },
+        },
+      ]);
     });
   });
 

@@ -29,7 +29,7 @@ export type VoteSnapshot = VoteStatusMessage["data"];
  * The client's replica of one room (see GLOSSARY.md "Room state"). The
  * session creates one per room visit and calls one transition per server
  * message; the rules that keep the replica honest — own-vote adoption,
- * echo acknowledgement, the round reset — live here and nowhere else.
+ * echo acknowledgement, own-vote confirmation, the round reset — live here and nowhere else.
  *
  * `me` is a ref because a direct-link visitor only names themselves after
  * the session starts; every "is this me" fact derives from it.
@@ -116,7 +116,8 @@ export function createRoomState({ me }: { me: Ref<string> }) {
   }
 
   // Our own vote is optimistic: applied here before the server hears of
-  // it, which is why memberVoted ignores its (masked) echo.
+  // it, which is why memberVoted ignores its (masked) echo. The server's
+  // ownVote reply settles it (see ownVoteConfirmed).
   function setOwnVote(
     vote: string | undefined,
   ): { vote: string | undefined; round: number } | null {
@@ -133,6 +134,18 @@ export function createRoomState({ me }: { me: Ref<string> }) {
 
   function withdrawOwnVote() {
     return setOwnVote(undefined);
+  }
+
+  /**
+   * The server's answer to one of our votes: what it recorded for us,
+   * whether it accepted, refused (locked) or dropped (stale round) the
+   * vote. Adopted only for the round we are in — a reply from an earlier
+   * round describes a hand that has since been reset.
+   */
+  function ownVoteConfirmed(vote: string | null, voteRound: number) {
+    if (voteRound !== round || !isVoter.value) return;
+    ownVote.value = vote ?? undefined;
+    votes.value.set(me.value, ownVote.value);
   }
 
   function memberVoted(name: string, vote: string | null) {
@@ -214,6 +227,7 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     adoptVoteSnapshot,
     castOwnVote,
     withdrawOwnVote,
+    ownVoteConfirmed,
     memberVoted,
     clearRound,
     roundCleared,

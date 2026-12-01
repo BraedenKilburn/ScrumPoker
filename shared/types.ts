@@ -255,6 +255,18 @@ export type UserVotedMessage = {
   data: { username: string; vote: string | null };
 };
 
+/**
+ * Sent only to the voter, in answer to every `submitVote`: their vote as
+ * the room recorded it once the server handled the message — accepted,
+ * refused (votes locked) or dropped (stale round). `round` is the room's
+ * round at that moment; the client adopts the reply only if it is still
+ * in that round.
+ */
+export type OwnVoteMessage = {
+  type: "ownVote";
+  data: { vote: string | null; round: number };
+};
+
 /** Identity of a live room action, shared by every recipient; absent on snapshots.
  * Sequence is ordered within one server handler lifetime (stream).
  */
@@ -351,6 +363,7 @@ export type ServerMessage =
   | UserJoinedMessage
   | UserLeftMessage
   | UserVotedMessage
+  | OwnVoteMessage
   | VoteStatusMessage
   | VotesClearedMessage
   | AdminTransferredMessage
