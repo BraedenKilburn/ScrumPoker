@@ -1,7 +1,6 @@
 {
   "name": "scrum-poker-be",
   "type": "module",
-  "module": "index.ts",
   "scripts": {
     "seed": "bun scripts/seed-room.ts",
     "fmt": "oxfmt",
@@ -13,7 +12,7 @@
     "test:watch": "bun test --watch --coverage"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.4.5",
     "typescript": "^7.0.2"
   }
 }

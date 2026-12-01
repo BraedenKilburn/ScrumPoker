@@ -54,7 +54,7 @@ export const defaultDeckId: DeckId = "fibonacci";
  * any deck that includes them — excluded from ranking, sorting, and
  * stats. Single source for every consumer of "is this card special?".
  */
-export const specialTokens: readonly string[] = ["?", "∞", "☕", "½"];
+const specialTokens: readonly string[] = ["?", "∞", "☕", "½"];
 
 /**
  * Whether a card sits off the estimation scale.

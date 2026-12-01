@@ -24,7 +24,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
 
       # Vite and Vitest run under Node (bun run without --bun), so pin it to
       # the same version the deploy host builds with.

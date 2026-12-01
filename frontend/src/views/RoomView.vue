@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import PMessage from "primevue/message";
+import VDialog from "primevue/dialog";
 import { onBeforeRouteLeave } from "vue-router";
 import type { DeckId, ParticipantRole } from "@shared/types";
 import spadeUrl from "@/assets/spade.svg";

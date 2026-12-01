@@ -1,7 +1,7 @@
 import type { ServerWebSocket } from "bun";
 import type { WebSocketData } from "@shared/types";
 
-export const REACTION_BUCKET_CAPACITY = 3;
+const REACTION_BUCKET_CAPACITY = 3;
 export const REACTION_REFILL_INTERVAL_MS = 1500;
 
 type ReactionBucket = {
