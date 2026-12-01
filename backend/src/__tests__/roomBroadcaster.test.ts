@@ -51,7 +51,7 @@ describe("BunRoomBroadcaster", () => {
 
     broadcaster.toRoomExcept(sender, {
       type: "votesCleared",
-      data: { clearedBy: "admin" },
+      data: { clearedBy: "admin", round: 1 },
     });
 
     // ws.publish excludes the sender's own subscription — that transport
@@ -59,7 +59,7 @@ describe("BunRoomBroadcaster", () => {
     expect(sender.published).toEqual([
       {
         topic: "room1",
-        raw: JSON.stringify({ type: "votesCleared", data: { clearedBy: "admin" } }),
+        raw: JSON.stringify({ type: "votesCleared", data: { clearedBy: "admin", round: 1 } }),
       },
     ]);
     expect(published).toEqual([]);
@@ -86,7 +86,7 @@ describe("BunRoomBroadcaster", () => {
     expect(() =>
       broadcaster.toUser("room1", "ghost", {
         type: "votesCleared",
-        data: { clearedBy: "admin" },
+        data: { clearedBy: "admin", round: 1 },
       }),
     ).not.toThrow();
   });
@@ -116,7 +116,7 @@ describe("BunRoomBroadcaster", () => {
 
     broadcaster.toEachMember("ghost-room", () => ({
       type: "votesCleared",
-      data: { clearedBy: "admin" },
+      data: { clearedBy: "admin", round: 1 },
     }));
 
     expect(published).toEqual([]);
