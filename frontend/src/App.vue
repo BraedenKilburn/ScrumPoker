@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, defineAsyncComponent } from "vue";
 import { useRoute } from "vue-router";
-import Toast from "primevue/toast";
 import GlobalNavbar from "@/components/GlobalNavbar.vue";
 import GlobalFooter from "@/components/GlobalFooter.vue";
+
+// Toasts only fire from a room session, well after first paint, so the
+// Toast component loads in its own chunk instead of the entry bundle.
+const Toast = defineAsyncComponent(() => import("primevue/toast"));
 
 const route = useRoute();
 const isRoomView = computed(() => route.name === "Room");
