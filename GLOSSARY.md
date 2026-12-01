@@ -204,21 +204,22 @@ for raw votes** — masking cannot be bypassed by a future caller.
 ## Room state
 
 The client's replica of a room, replaced wholesale by each
-[Snapshot](#snapshot). It is optimistic in exactly two places: the
-member's own vote, and an admin's own clear. The echoes of those two
-actions are acknowledged, not replayed — the vote echo is masked while
-the round is hidden, and the clear was already applied locally.
+[Snapshot](#snapshot). It is optimistic in exactly one place: the
+member's own vote. Its echo is acknowledged, not replayed — the vote
+echo is masked while the round is hidden. An admin's own clear is not
+applied locally: its `votesCleared` echo resets every hand, the admin's
+included, so a refused clear changes nothing.
 
 Room state tracks the current **round** (see [Snapshot](#snapshot)) and
 sends it with every own vote cast or withdrawn. A Snapshot sets it as
 given — a room re-created under the same id starts over at 0. A
 `voteStatus`, `votesCleared` or `deckChanged` only ever moves it forward.
-Only server messages move it: an admin's own clear resets the votes
-locally but leaves the round alone until the `votesCleared` echo, so a
-refused clear cannot strand the replica a round ahead of the room. A
-vote the admin casts before that echo carries the old round and is
-dropped as stale; the echo arrives first on the same socket, and the
-`ownVote` reply in the new round then settles the admin's hand.
+Only server messages move it, so a refused clear cannot strand the
+replica a round ahead of the room. An `ownVote` reply to a vote the
+admin cast just before their clear arrives before the clear's echo on
+the same socket, so the echo's reset has the last word. A vote cast
+between the clear and its echo carries the old round and is dropped as
+stale; its `ownVote` reply in the new round settles the hand.
 
 The own vote is **confirmed** by the server: every `submitVote` is
 answered with `ownVote { vote, round }`, the vote the room recorded for
@@ -254,12 +255,11 @@ and hide, so the audience isn't re-decided case by case.
 
 Room actions handled from authenticated client messages use the **room**
 audience, so every member follows one receive path. The frontend
-explicitly gates the two optimistic actions when their echoes return:
+explicitly gates echoes of its own actions:
 `userVoted` already names its actor, and `votesCleared` carries
 `clearedBy`. A client keeps its own unmasked optimistic vote instead of
-adopting the hidden room payload, and an admin acknowledges its own clear
-without replaying the reset or new-round cue. Clears by another admin
-still apply the reset and play the cue.
+adopting the hidden room payload. Every `votesCleared` resets the round,
+but only a clear by another admin plays the new-round cue.
 
 `ownVote` uses the **sender** audience: it answers every `submitVote`
 — accepted, refused because voting is locked (alongside the `error`

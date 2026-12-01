@@ -272,7 +272,6 @@ export function useRoomSession(
   function clearAllVotes() {
     if (!isConnected.value) return;
     connection?.clearVotes();
-    room.clearRound();
   }
 
   function startNewRound() {

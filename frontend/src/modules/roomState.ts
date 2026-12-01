@@ -162,25 +162,19 @@ export function createRoomState({ me }: { me: Ref<string> }) {
   }
 
   /**
-   * The admin's own clear, applied before the server confirms it. The
-   * round stays put until the echo arrives: if the server refuses the
-   * clear, we are still in the round it is in. A vote we cast before the
-   * echo is dropped as stale, and the echo then its ownVote reply settle
-   * our hand.
-   */
-  function clearRound() {
-    resetRound();
-  }
-
-  /**
-   * Returns true when the round was reset. Our own clear was already
-   * applied by clearRound, so its echo is acknowledged, not replayed.
+   * The room moved to a new round: every hand reset, ours included, even
+   * when we cleared it. The admin's own clear is not applied before this
+   * echo: a refused clear then changes nothing, and an ownVote reply to a
+   * vote cast just before the clear can't re-select a card after the
+   * reset, since this echo follows that reply on the same socket.
+   *
+   * Returns true when someone else reset the round (the new-round cue);
+   * our own clear's echo is acknowledged silently.
    */
   function roundCleared(by: string, newRound: number) {
     advanceRound(newRound);
-    if (by === me.value) return false;
     resetRound();
-    return true;
+    return by !== me.value;
   }
 
   function deckChanged(next: DeckId, newRound: number) {
@@ -229,7 +223,6 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     withdrawOwnVote,
     ownVoteConfirmed,
     memberVoted,
-    clearRound,
     roundCleared,
     deckChanged,
     memberArrived,

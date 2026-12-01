@@ -186,6 +186,34 @@ describe("useRoomSession sender echoes", () => {
     expect(session.pointEstimate.value).toBeUndefined();
   });
 
+  it("an admin who votes then starts a new round before the vote's reply ends with no vote", () => {
+    const { session, socket } = joinedRoom("admin", { admin: null, bob: null });
+
+    session.vote("5");
+    session.startNewRound();
+    // The server recorded "5" in round 0, then cleared into round 1.
+    socket.emitMessage({ type: "ownVote", data: { vote: "5", round: 0 } });
+    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin", round: 1 } });
+
+    expect(session.pointEstimate.value).toBeUndefined();
+    expect(session.members.value.find((m) => m.isCurrentUser)?.point).toBeUndefined();
+  });
+
+  it("a refused new round leaves the admin's recorded vote on screen", () => {
+    const { session, socket } = joinedRoom("admin", { admin: null, bob: null });
+    session.vote("5");
+    socket.emitMessage({ type: "ownVote", data: { vote: "5", round: 0 } });
+
+    session.startNewRound();
+    socket.emitMessage({
+      type: "error",
+      data: { message: "Only the admin can clear votes" },
+    });
+
+    expect(sentOfType(socket, "clearVotes")).toHaveLength(1);
+    expect(session.pointEstimate.value).toBe("5");
+  });
+
   it("acknowledges its own clear silently and cues a clear by another admin", () => {
     const { session, socket } = joinedRoom("admin", { admin: null });
 
