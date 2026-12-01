@@ -120,6 +120,12 @@ export type WebSocketData = {
   deck?: DeckId;
   /** Role chosen at join — defaults to voter when absent. */
   role?: ParticipantRole;
+  /**
+   * The tab's session id, from the `session` query param. Not
+   * authentication: it only tells "this tab again" from "someone else with
+   * this name". Absent (a tab opened before it existed) never matches.
+   */
+  session?: string;
 };
 
 // ── Close frame contract ──
@@ -136,6 +142,10 @@ export const CloseReason = {
   UserLeft: "User left room",
   /** The admin removed them; the room was already told. */
   RemovedByAdmin: "Removed by admin",
+  /** The room ended; the server closes every socket still attached to it. Never reconnect. */
+  RoomClosed: "Room closed",
+  /** The same tab reconnected and took over this socket's seat. Never reconnect. */
+  Superseded: "Superseded",
 } as const;
 
 export type CloseReason = (typeof CloseReason)[keyof typeof CloseReason];
@@ -159,8 +169,13 @@ export type CloseCode = (typeof CloseCode)[keyof typeof CloseCode];
 
 export type SubmitVoteMessage = {
   type: "submitVote";
-  /** An absent `vote` retracts: `{"type":"submitVote","data":{}}`. */
-  data: { vote?: string };
+  /**
+   * An absent `vote` retracts: `{"type":"submitVote","data":{}}`.
+   * `round` is the room round the vote was cast in; a vote from an
+   * earlier round is dropped. An absent `round` means the current round
+   * (clients from before rounds existed).
+   */
+  data: { vote?: string; round?: number };
 };
 
 export type RevealVotesMessage = {
@@ -228,6 +243,8 @@ export type JoinRoomSuccessMessage = {
     locked: boolean;
     revealed: boolean;
     deck: DeckId;
+    /** The room's current round; a vote carries it back. */
+    round: number;
   };
 };
 
@@ -246,6 +263,18 @@ export type UserVotedMessage = {
   data: { username: string; vote: string | null };
 };
 
+/**
+ * Sent only to the voter, in answer to every `submitVote`: their vote as
+ * the room recorded it once the server handled the message — accepted,
+ * refused (votes locked) or dropped (stale round). `round` is the room's
+ * round at that moment; the client adopts the reply only if it is still
+ * in that round.
+ */
+export type OwnVoteMessage = {
+  type: "ownVote";
+  data: { vote: string | null; round: number };
+};
+
 /** Identity of a live room action, shared by every recipient; absent on snapshots.
  * Sequence is ordered within one server handler lifetime (stream).
  */
@@ -254,13 +283,14 @@ export type RoomAlertEvent = { stream: string; sequence: number; actor: string }
 export type VoteStatusMessage = {
   event?: RoomAlertEvent;
   type: "voteStatus";
-  data: { revealed: boolean; votes: Record<string, string | null> };
+  data: { revealed: boolean; votes: Record<string, string | null>; round: number };
 };
 
 export type VotesClearedMessage = {
   event?: RoomAlertEvent;
   type: "votesCleared";
-  data: { clearedBy: string };
+  /** `round` is the new round the clear started. */
+  data: { clearedBy: string; round: number };
 };
 
 export type AdminTransferredMessage = {
@@ -316,7 +346,8 @@ export type UserReconnectedMessage = {
 export type DeckChangedMessage = {
   event?: RoomAlertEvent;
   type: "deckChanged";
-  data: { deck: DeckId };
+  /** `round` is the new round the deck change started. */
+  data: { deck: DeckId; round: number };
 };
 
 /**
@@ -340,6 +371,7 @@ export type ServerMessage =
   | UserJoinedMessage
   | UserLeftMessage
   | UserVotedMessage
+  | OwnVoteMessage
   | VoteStatusMessage
   | VotesClearedMessage
   | AdminTransferredMessage

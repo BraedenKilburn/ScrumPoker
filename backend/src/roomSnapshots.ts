@@ -24,6 +24,7 @@ export function joinRoomSuccessMessage(
       locked: roomManager.getRoomLockState(roomId),
       revealed: roomManager.getRoomVisibility(roomId),
       deck: roomManager.getRoomDeck(roomId),
+      round: roomManager.getRoomRound(roomId),
     },
   };
 }
@@ -39,6 +40,7 @@ export function voteStatusMessage(
     data: {
       revealed: roomManager.getRoomVisibility(roomId),
       votes: Object.fromEntries(roomManager.voteSnapshot(roomId, forUser)),
+      round: roomManager.getRoomRound(roomId),
     },
   };
 }

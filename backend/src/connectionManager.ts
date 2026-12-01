@@ -21,20 +21,23 @@ export class ConnectionManager {
   }
 
   /**
-   * Remove a WebSocket connection
+   * Remove a WebSocket connection — only if `ws` is the one registered.
+   * A late close from a socket the member has since replaced must not
+   * unregister their current one.
    * @param roomId - The room ID the connection belongs to
    * @param username - The username associated with the connection
+   * @param ws - The socket expected to be registered for that name
    * @returns True if the connection was removed, false otherwise
    */
-  removeConnection(roomId: string, username: string): boolean {
+  removeConnection(roomId: string, username: string, ws: ServerWebSocket<WebSocketData>): boolean {
     const roomConnections = this.connections.get(roomId);
-    if (!roomConnections) return false;
+    if (roomConnections?.get(username) !== ws) return false;
 
-    const result = roomConnections.delete(username);
+    roomConnections.delete(username);
 
     // Clean up empty room maps
     if (roomConnections.size === 0) this.connections.delete(roomId);
-    return result;
+    return true;
   }
 
   /**
@@ -48,6 +51,16 @@ export class ConnectionManager {
   }
 
   /**
+   * The session id of a member's live socket
+   * @param roomId - The room ID
+   * @param username - The username
+   * @returns The session id, or undefined when not connected or the socket carried none
+   */
+  sessionOf(roomId: string, username: string): string | undefined {
+    return this.getConnection(roomId, username)?.data.session;
+  }
+
+  /**
    * Close a user's connection and drop it from the registry
    * @param roomId - The room ID the connection belongs to
    * @param username - The username associated with the connection
@@ -58,8 +71,24 @@ export class ConnectionManager {
     const connection = this.getConnection(roomId, username);
     if (!connection) return false;
 
+    // Unregister before closing, so the close callback sees a stale socket.
+    this.removeConnection(roomId, username, connection);
     connection.close(1000, reason);
-    return this.removeConnection(roomId, username);
+    return true;
+  }
+
+  /**
+   * Close every socket still registered for a room and drop its entry, so
+   * nothing from an ended room lingers into one re-created under the same
+   * id. The entry goes first: each close callback then sees a socket that
+   * is no longer current.
+   * @param roomId - The room ID
+   * @param reason - The close reason sent with the normal-closure code
+   */
+  closeRoom(roomId: string, reason: string): void {
+    const sockets = this.forRoom(roomId);
+    this.connections.delete(roomId);
+    for (const [, ws] of sockets) ws.close(1000, reason);
   }
 
   /**

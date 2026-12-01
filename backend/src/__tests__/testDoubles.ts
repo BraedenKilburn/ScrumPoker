@@ -11,6 +11,14 @@ export type FakeSocket = Socket & {
   subscribed: string[];
   /** Fires when close() is called, standing in for Bun's close callback. */
   onClose?: (code: number, reason: string) => void;
+  /**
+   * When true, close() only records the close; the close callback waits
+   * for deliverClose(). Lets a test deliver a dead peer's close late, in
+   * whatever order it chooses relative to other sockets.
+   */
+  holdClose: boolean;
+  /** Deliver the held close (or a late one the server never initiated). */
+  deliverClose(code?: number, reason?: string): void;
 };
 
 export function fakeSocket(roomId: string, username: string): FakeSocket {
@@ -20,6 +28,7 @@ export function fakeSocket(roomId: string, username: string): FakeSocket {
     subscribed: [] as string[],
     closed: undefined as { code?: number; reason?: string } | undefined,
     onClose: undefined as ((code: number, reason: string) => void) | undefined,
+    holdClose: false,
     send(raw: string) {
       socket.sent.push(raw);
     },
@@ -28,7 +37,10 @@ export function fakeSocket(roomId: string, username: string): FakeSocket {
     },
     close(code?: number, reason?: string) {
       socket.closed = { code, reason };
-      socket.onClose?.(code ?? 1000, reason ?? "");
+      if (!socket.holdClose) socket.onClose?.(code ?? 1000, reason ?? "");
+    },
+    deliverClose(code?: number, reason?: string) {
+      socket.onClose?.(code ?? socket.closed?.code ?? 1006, reason ?? socket.closed?.reason ?? "");
     },
   };
   return socket as unknown as FakeSocket;

@@ -3,7 +3,7 @@ import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { useToast } from "primevue/usetoast";
 import { decks, isDeckId, normalizeRoomId, type DeckId, type ServerMessage } from "@shared/types";
-import { usernameKey } from "@/modules/constants";
+import { sessionIdStorageKey, usernameKey } from "@/modules/constants";
 import {
   createRoomConnection,
   type ConnectionStatus,
@@ -74,17 +74,29 @@ export function useRoomSession(
   // dialog can flip it for direct-link joiners before connecting. After
   // joinRoomSuccess the server's spectator list is authoritative.
   const joinAsSpectator = ref(route.query.role === "spectator");
+  // This tab's session id for the room: lets a reconnect take over its
+  // own seat while the server still holds the old socket. Created on join,
+  // kept across a reload, and forgotten on a deliberate leave.
+  const sessionId = ref<string | null>(null);
   const wsUrl = computed(() => {
     const url = new URL(socketUrl);
     url.searchParams.append("roomId", roomId.value);
     url.searchParams.append("username", username.value);
+    if (sessionId.value) url.searchParams.append("session", sessionId.value);
     if (pendingDeck.value) url.searchParams.append("deck", pendingDeck.value);
     if (joinAsSpectator.value) url.searchParams.append("role", "spectator");
     return url;
   });
   const isMissingUsername = computed(() => !username.value);
 
+  const isConnected = computed(() => connectionStatus.value === "connected");
+
+  // Idempotent: a double submit of the join form must not open a second
+  // connection — the server would refuse it as a taken name and the first
+  // one would leak, still holding the name in the room.
   function connect() {
+    if (connection) return;
+    sessionId.value = loadOrCreateSessionId(roomId.value);
     connection = createRoomConnection({
       url: wsUrl.value,
       onMessage: handleWebSocketMessage,
@@ -137,7 +149,7 @@ export function useRoomSession(
         followDeck(msg.data.deck);
         break;
       case "deckChanged":
-        room.deckChanged(msg.data.deck);
+        room.deckChanged(msg.data.deck, msg.data.round);
         followDeck(msg.data.deck);
         notifications.newRound(msg.event);
         addNotification(`Deck changed to ${decks[msg.data.deck].label} — votes were reset`);
@@ -167,12 +179,16 @@ export function useRoomSession(
       case "userVoted":
         room.memberVoted(msg.data.username, msg.data.vote);
         break;
+      case "ownVote":
+        room.ownVoteConfirmed(msg.data.vote, msg.data.round);
+        break;
       case "voteStatus":
         if (room.adoptVoteSnapshot(msg.data)) notifications.reveal(msg.event);
         break;
       case "votesCleared":
         // Our own clear's echo is acknowledged silently — no cue replay.
-        if (room.roundCleared(msg.data.clearedBy)) notifications.newRound(msg.event);
+        if (room.roundCleared(msg.data.clearedBy, msg.data.round))
+          notifications.newRound(msg.event);
         break;
       case "voteLockStatus":
         room.lockChanged(msg.data.locked);
@@ -226,29 +242,36 @@ export function useRoomSession(
     connect();
   }
 
+  // Votes and admin actions are refused up front unless the connection is
+  // live: a send while reconnecting goes nowhere, and an optimistic change
+  // would linger on screen until the next Snapshot.
   function toggleVoteVisibility() {
+    if (!isConnected.value) return;
     if (room.votesVisible.value) connection?.hideVotes();
     else connection?.revealVotes();
   }
 
   function toggleVoteLock() {
+    if (!isConnected.value) return;
     if (room.votesLocked.value) connection?.unlockVotes();
     else connection?.lockVotes();
   }
 
   function vote(point: string) {
+    if (!isConnected.value) return;
     const cast = room.castOwnVote(point);
     if (cast) connection?.submitVote(cast);
   }
 
   function clearMyVote() {
+    if (!isConnected.value) return;
     const cast = room.withdrawOwnVote();
     if (cast) connection?.submitVote(cast);
   }
 
   function clearAllVotes() {
+    if (!isConnected.value) return;
     connection?.clearVotes();
-    room.clearRound();
   }
 
   function startNewRound() {
@@ -256,12 +279,14 @@ export function useRoomSession(
   }
 
   function makeAdmin(name: string) {
+    if (!isConnected.value) return;
     if (!room.isAdmin.value || name === room.adminUsername.value) return;
     connection?.transferAdmin(name);
     adminSheetOpen.value = false;
   }
 
   function handleRemoveParticipant(name: string) {
+    if (!isConnected.value) return;
     if (!room.isAdmin.value || name === username.value) return;
     connection?.removeParticipant(name);
   }
@@ -281,6 +306,7 @@ export function useRoomSession(
   }
 
   function changeDeck(deck: DeckId) {
+    if (!isConnected.value) return;
     connection?.changeDeck(deck);
   }
 
@@ -289,6 +315,7 @@ export function useRoomSession(
     notifications.dispose();
     connection?.disconnect();
     connection = null;
+    forgetSessionId(roomId.value);
     store.clearUsername();
   }
 
@@ -305,6 +332,7 @@ export function useRoomSession(
     deckLabel: room.deckLabel,
     hasVotes: room.hasVotes,
     isAdmin: room.isAdmin,
+    isConnected,
     isMissingUsername,
     isSpectator: room.isSpectator,
     isVoter: room.isVoter,
@@ -339,4 +367,29 @@ export function useRoomSession(
     toggleVoteVisibility,
     vote,
   };
+}
+
+/** Not authentication — only "this tab again" versus "someone else". */
+// Storage can throw when site data is blocked; the id then lives only as
+// long as this session, which still covers an in-page auto-reconnect.
+function loadOrCreateSessionId(roomId: string): string {
+  const key = sessionIdStorageKey(roomId);
+  try {
+    const existing = sessionStorage.getItem(key);
+    if (existing) return existing;
+  } catch {}
+  // getRandomValues, not randomUUID: the latter needs a secure context,
+  // and the dev stack is reachable over plain http on the LAN.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const id = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    sessionStorage.setItem(key, id);
+  } catch {}
+  return id;
+}
+
+function forgetSessionId(roomId: string): void {
+  try {
+    sessionStorage.removeItem(sessionIdStorageKey(roomId));
+  } catch {}
 }

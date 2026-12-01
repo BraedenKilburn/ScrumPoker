@@ -6,6 +6,7 @@ import {
   type DeckId,
   type JoinRoomSuccessMessage,
   type ParticipantRole,
+  type SubmitVoteMessage,
   type VoteStatusMessage,
 } from "@shared/types";
 
@@ -29,7 +30,7 @@ export type VoteSnapshot = VoteStatusMessage["data"];
  * The client's replica of one room (see GLOSSARY.md "Room state"). The
  * session creates one per room visit and calls one transition per server
  * message; the rules that keep the replica honest — own-vote adoption,
- * echo acknowledgement, the round reset — live here and nowhere else.
+ * echo acknowledgement, own-vote confirmation, the round reset — live here and nowhere else.
  *
  * `me` is a ref because a direct-link visitor only names themselves after
  * the session starts; every "is this me" fact derives from it.
@@ -44,6 +45,16 @@ export function createRoomState({ me }: { me: Ref<string> }) {
   const votesVisible = ref(false);
   const votesLocked = ref(false);
   const deck = ref<DeckId>(defaultDeckId);
+  // The room's round as far as we know it; every own vote carries it so
+  // the server can drop a vote that was cast before a reset reached us.
+  let round = 0;
+
+  // Only server messages move the round: a Snapshot sets it, and reset
+  // and vote-status messages advance it. Within one room it only goes up,
+  // so a message never winds it back.
+  function advanceRound(next: number) {
+    round = Math.max(round, next);
+  }
 
   const points = computed(() => decks[deck.value].cards);
   const deckLabel = computed(() => decks[deck.value].label);
@@ -91,6 +102,9 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     votesLocked.value = snapshot.locked;
     votesVisible.value = snapshot.revealed;
     deck.value = snapshot.deck;
+    // Adopted as-is, even if lower: a Snapshot may come from a room
+    // re-created under the same id, whose rounds start over.
+    round = snapshot.round;
   }
 
   /** Returns true when this snapshot reveals a round that was hidden. */
@@ -98,16 +112,18 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     const revealedNow = snapshot.revealed && !votesVisible.value;
     replaceVotes(snapshot.votes);
     votesVisible.value = snapshot.revealed;
+    advanceRound(snapshot.round);
     return revealedNow;
   }
 
   // Our own vote is optimistic: applied here before the server hears of
-  // it, which is why memberVoted ignores its (masked) echo.
-  function setOwnVote(vote: string | undefined): { vote: string | undefined } | null {
+  // it, which is why memberVoted ignores its (masked) echo. The server's
+  // ownVote reply settles it (see ownVoteConfirmed).
+  function setOwnVote(vote: string | undefined): SubmitVoteMessage["data"] | null {
     if (votesLocked.value || !isVoter.value) return null;
     ownVote.value = vote;
     votes.value.set(me.value, vote);
-    return { vote };
+    return { vote, round };
   }
 
   /** Plays a card; the same card again withdraws. Null when refused. */
@@ -117,6 +133,18 @@ export function createRoomState({ me }: { me: Ref<string> }) {
 
   function withdrawOwnVote() {
     return setOwnVote(undefined);
+  }
+
+  /**
+   * The server's answer to one of our votes: what it recorded for us,
+   * whether it accepted, refused (locked) or dropped (stale round) the
+   * vote. Adopted only for the round we are in — a reply from an earlier
+   * round describes a hand that has since been reset.
+   */
+  function ownVoteConfirmed(vote: string | null, voteRound: number) {
+    if (voteRound !== round || !isVoter.value) return;
+    ownVote.value = vote ?? undefined;
+    votes.value.set(me.value, ownVote.value);
   }
 
   function memberVoted(name: string, vote: string | null) {
@@ -133,24 +161,26 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     votesLocked.value = false;
   }
 
-  /** The admin's own clear, applied before the server confirms it. */
-  function clearRound() {
-    resetRound();
-  }
-
   /**
-   * Returns true when the round was reset. Our own clear was already
-   * applied by clearRound, so its echo is acknowledged, not replayed.
+   * The room moved to a new round: every hand reset, ours included, even
+   * when we cleared it. The admin's own clear is not applied before this
+   * echo: a refused clear then changes nothing, and an ownVote reply to a
+   * vote cast just before the clear can't re-select a card after the
+   * reset, since this echo follows that reply on the same socket.
+   *
+   * Returns true when someone else reset the round (the new-round cue);
+   * our own clear's echo is acknowledged silently.
    */
-  function roundCleared(by: string) {
-    if (by === me.value) return false;
+  function roundCleared(by: string, newRound: number) {
+    advanceRound(newRound);
     resetRound();
-    return true;
+    return by !== me.value;
   }
 
-  function deckChanged(next: DeckId) {
+  function deckChanged(next: DeckId, newRound: number) {
     deck.value = next;
     resetRound();
+    advanceRound(newRound);
   }
 
   function memberArrived(name: string, role: ParticipantRole) {
@@ -191,8 +221,8 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     adoptVoteSnapshot,
     castOwnVote,
     withdrawOwnVote,
+    ownVoteConfirmed,
     memberVoted,
-    clearRound,
     roundCleared,
     deckChanged,
     memberArrived,

@@ -84,6 +84,37 @@ describe("parseClientMessage", () => {
       );
     });
 
+    test("carries the round the vote was cast in", () => {
+      expect(accepted({ type: "submitVote", data: { vote: "5", round: 3 } })).toEqual({
+        type: "submitVote",
+        data: { vote: "5", round: 3 },
+      });
+      expect(accepted({ type: "submitVote", data: { round: 0 } })).toEqual({
+        type: "submitVote",
+        data: { round: 0 },
+      });
+    });
+
+    test("accepts a vote without a round — tabs opened before rounds existed", () => {
+      expect(accepted({ type: "submitVote", data: { vote: "5" } })).toEqual({
+        type: "submitVote",
+        data: { vote: "5" },
+      });
+    });
+
+    test.each([
+      ["a negative number", -1],
+      ["a fraction", 1.5],
+      ["a numeric string", "2"],
+      ["null", null],
+      ["a boolean", true],
+      ["an object", { n: 1 }],
+    ])("rejects %s as a round", (_label, round) => {
+      expect(rejection({ type: "submitVote", data: { vote: "5", round } })).toBe(
+        "submitVote round must be a non-negative integer",
+      );
+    });
+
     test("does not validate the vote against the deck — that needs room state", () => {
       // The door lets an off-deck card through; RoomManager rejects it.
       expect(accepted({ type: "submitVote", data: { vote: "not-a-card" } })).toEqual({

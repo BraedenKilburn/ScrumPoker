@@ -47,6 +47,40 @@ describe("InMemoryRoomManager", () => {
     });
   });
 
+  describe("rounds", () => {
+    beforeEach(() => {
+      roomManager.joinRoom("room1", "admin");
+      roomManager.joinRoom("room1", "user1");
+    });
+
+    test("a new room starts at round 0", () => {
+      expect(roomManager.getRoomRound("room1")).toBe(0);
+    });
+
+    test("clearing votes starts the next round", () => {
+      roomManager.clearVotes("room1", "admin");
+      roomManager.clearVotes("room1", "admin");
+      expect(roomManager.getRoomRound("room1")).toBe(2);
+    });
+
+    test("a real deck change starts the next round", () => {
+      roomManager.setDeck("room1", "admin", "tshirt");
+      expect(roomManager.getRoomRound("room1")).toBe(1);
+    });
+
+    test("a same-deck change keeps the round", () => {
+      roomManager.setDeck("room1", "admin", "fibonacci");
+      expect(roomManager.getRoomRound("room1")).toBe(0);
+    });
+
+    test("revealing, hiding and locking keep the round", () => {
+      roomManager.setVoteVisibility("room1", "admin", true);
+      roomManager.setVoteVisibility("room1", "admin", false);
+      roomManager.setVoteLock("room1", "admin", true);
+      expect(roomManager.getRoomRound("room1")).toBe(0);
+    });
+  });
+
   describe("admin operations", () => {
     const roomId = "room1";
     const admin = "admin";

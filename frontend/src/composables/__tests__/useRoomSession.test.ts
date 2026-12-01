@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { CloseReason } from "@shared/types";
 import { FakeSocket } from "@/testing/fakeSocket";
 
 const { route, router, toast } = vi.hoisted(() => ({
@@ -89,6 +90,7 @@ let useRoomSession: typeof import("../useRoomSession").useRoomSession;
 
 beforeAll(async () => {
   vi.stubGlobal("localStorage", new MemoryStorage());
+  vi.stubGlobal("sessionStorage", new MemoryStorage());
   localStorage.setItem("sound-cues-enabled", "true");
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("AudioContext", FakeAudioContext);
@@ -103,6 +105,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   localStorage.setItem("sound-cues-enabled", "true");
   FakeSocket.instances = [];
   audioStarts.length = 0;
@@ -113,7 +116,11 @@ beforeEach(() => {
   setActivePinia(createPinia());
 });
 
-function joinedRoom(username: string, participants: Record<string, string | null>) {
+function joinedRoom(
+  username: string,
+  participants: Record<string, string | null>,
+  { round = 0 }: { round?: number } = {},
+) {
   useRootStore().setUsername(username);
   const session = useRoomSession("room1");
   const socket = FakeSocket.instances.at(-1)!;
@@ -127,6 +134,7 @@ function joinedRoom(username: string, participants: Record<string, string | null
       locked: false,
       revealed: false,
       deck: "fibonacci",
+      round,
     },
   });
   return { session, socket };
@@ -142,7 +150,67 @@ describe("useRoomSession sender echoes", () => {
     session.vote("5");
     socket.emitMessage({ type: "userVoted", data: { username: "voter", vote: "?" } });
 
-    expect(sentOfType(socket, "submitVote")).toEqual([{ type: "submitVote", data: { vote: "5" } }]);
+    expect(sentOfType(socket, "submitVote")).toEqual([
+      { type: "submitVote", data: { vote: "5", round: 0 } },
+    ]);
+    expect(session.pointEstimate.value).toBe("5");
+  });
+
+  it("sends each vote with the round the room is in", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null }, { round: 3 });
+
+    session.vote("5");
+    // A hidden vote status keeps this test free of sound cues, whose
+    // throttle is shared across the file.
+    socket.emitMessage({
+      type: "voteStatus",
+      data: { revealed: false, votes: { voter: "5" }, round: 4 },
+    });
+    session.vote("8");
+    session.clearMyVote();
+
+    expect(sentOfType(socket, "submitVote")).toEqual([
+      { type: "submitVote", data: { vote: "5", round: 3 } },
+      { type: "submitVote", data: { vote: "8", round: 4 } },
+      { type: "submitVote", data: { round: 4 } },
+    ]);
+  });
+
+  it("settles the own vote on the server's ownVote reply", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null });
+
+    session.vote("5");
+    socket.emitMessage({ type: "error", data: { message: "Votes are locked" } });
+    socket.emitMessage({ type: "ownVote", data: { vote: null, round: 0 } });
+
+    expect(session.pointEstimate.value).toBeUndefined();
+  });
+
+  it("an admin who votes then starts a new round before the vote's reply ends with no vote", () => {
+    const { session, socket } = joinedRoom("admin", { admin: null, bob: null });
+
+    session.vote("5");
+    session.startNewRound();
+    // The server recorded "5" in round 0, then cleared into round 1.
+    socket.emitMessage({ type: "ownVote", data: { vote: "5", round: 0 } });
+    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin", round: 1 } });
+
+    expect(session.pointEstimate.value).toBeUndefined();
+    expect(session.members.value.find((m) => m.isCurrentUser)?.point).toBeUndefined();
+  });
+
+  it("a refused new round leaves the admin's recorded vote on screen", () => {
+    const { session, socket } = joinedRoom("admin", { admin: null, bob: null });
+    session.vote("5");
+    socket.emitMessage({ type: "ownVote", data: { vote: "5", round: 0 } });
+
+    session.startNewRound();
+    socket.emitMessage({
+      type: "error",
+      data: { message: "Only the admin can clear votes" },
+    });
+
+    expect(sentOfType(socket, "clearVotes")).toHaveLength(1);
     expect(session.pointEstimate.value).toBe("5");
   });
 
@@ -151,17 +219,156 @@ describe("useRoomSession sender echoes", () => {
 
     session.vote("5");
     session.startNewRound();
-    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin" } });
+    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin", round: 1 } });
 
     expect(sentOfType(socket, "clearVotes")).toHaveLength(1);
     expect(session.pointEstimate.value).toBeUndefined();
     expect(audioStarts).toEqual([]);
 
     session.vote("8");
-    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "next-admin" } });
+    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "next-admin", round: 2 } });
 
     expect(session.pointEstimate.value).toBeUndefined();
     expect(audioStarts).toHaveLength(1);
+  });
+});
+
+describe("useRoomSession joining", () => {
+  it("opens one connection when join is called twice", () => {
+    const session = useRoomSession("room1");
+    expect(FakeSocket.instances).toHaveLength(0);
+
+    session.usernameModel.value = "voter";
+    session.join();
+    session.join();
+
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+});
+
+describe("useRoomSession session id", () => {
+  const sessionOf = (socket: FakeSocket) => socket.url.searchParams.get("session");
+
+  it("is created on join and sent on the connect URL", () => {
+    const session = useRoomSession("room1");
+    session.usernameModel.value = "voter";
+    session.join();
+
+    expect(sessionOf(FakeSocket.instances[0]!)).toMatch(/\S{16,}/);
+  });
+
+  it("is replayed by auto-reconnect, including after a deck change", () => {
+    vi.useFakeTimers();
+    try {
+      const { session, socket } = joinedRoom("admin", { admin: null });
+      const id = sessionOf(socket);
+
+      socket.emitClose(1006);
+      vi.advanceTimersByTime(1000);
+      expect(sessionOf(FakeSocket.instances.at(-1)!)).toBe(id);
+
+      FakeSocket.instances.at(-1)!.emitOpen();
+      session.changeDeck("tshirt");
+      FakeSocket.instances.at(-1)!.emitMessage({
+        type: "deckChanged",
+        data: { deck: "tshirt" },
+      });
+      FakeSocket.instances.at(-1)!.emitClose(1006);
+      vi.advanceTimersByTime(1000);
+      expect(sessionOf(FakeSocket.instances.at(-1)!)).toBe(id);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("survives a reload of the tab", () => {
+    const first = joinedRoom("voter", { voter: null });
+
+    // A reload builds a fresh session; sessionStorage is all that carries over.
+    setActivePinia(createPinia());
+    const reloaded = joinedRoom("voter", { voter: null });
+
+    expect(sessionOf(reloaded.socket)).toBe(sessionOf(first.socket));
+  });
+
+  it("is removed on teardown, so rejoining uses a fresh one", () => {
+    const first = joinedRoom("voter", { voter: null });
+    first.session.teardownRoomSession();
+
+    const rejoined = joinedRoom("voter", { voter: null });
+
+    expect(sessionOf(rejoined.socket)).not.toBe(sessionOf(first.socket));
+  });
+
+  it("is kept per room", () => {
+    useRootStore().setUsername("voter");
+    useRoomSession("room1");
+    useRoomSession("room2");
+    const [one, two] = FakeSocket.instances;
+
+    expect(sessionOf(one!)).not.toBe(sessionOf(two!));
+  });
+});
+
+describe("useRoomSession while reconnecting", () => {
+  const allFrames = () => FakeSocket.instances.flatMap((s) => s.sent);
+
+  it("refuses votes and withdrawals and leaves the own vote unchanged", () => {
+    const { session, socket } = joinedRoom("voter", { admin: null, voter: null });
+    session.vote("5");
+    const framesBefore = allFrames().length;
+
+    socket.emitClose(1006);
+    expect(session.connectionStatus.value).toBe("reconnecting");
+
+    session.vote("8");
+    expect(session.pointEstimate.value).toBe("5");
+    session.clearMyVote();
+    expect(session.pointEstimate.value).toBe("5");
+    expect(allFrames()).toHaveLength(framesBefore);
+  });
+
+  it("refuses admin actions and leaves Room state unchanged", () => {
+    const { session, socket } = joinedRoom("admin", { admin: null, voter: "?" });
+    session.vote("5");
+    const framesBefore = allFrames().length;
+
+    socket.emitClose(1006);
+    session.adminSheetOpen.value = true;
+
+    session.clearAllVotes();
+    session.startNewRound();
+    session.toggleVoteVisibility();
+    session.toggleVoteLock();
+    session.changeDeck("tshirt");
+    session.makeAdmin("voter");
+    session.handleRemoveParticipant("voter");
+
+    expect(session.pointEstimate.value).toBe("5");
+    expect(session.hasVotes.value).toBe(true);
+    expect(session.votesVisible.value).toBe(false);
+    expect(session.votesLocked.value).toBe(false);
+    expect(session.deck.value).toBe("fibonacci");
+    expect(session.isAdmin.value).toBe(true);
+    expect(session.members.value.map((m) => m.name)).toContain("voter");
+    expect(session.adminSheetOpen.value).toBe(true);
+    expect(allFrames()).toHaveLength(framesBefore);
+  });
+});
+
+describe("useRoomSession superseded", () => {
+  it("stops acting as connected, explains why and goes Home when another tab takes the seat", () => {
+    const { session, socket } = joinedRoom("alice", { alice: null, admin: null });
+
+    socket.emitClose(1000, CloseReason.Superseded);
+    session.vote("5");
+
+    expect(session.isConnected.value).toBe(false);
+    expect(sentOfType(socket, "submitVote")).toEqual([]);
+    expect(toast.add).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: "This room was opened in another tab" }),
+    );
+    expect(router.push).toHaveBeenCalledWith({ name: "Home" });
   });
 });
 
@@ -197,37 +404,38 @@ describe("room session desktop notifications", () => {
         locked: false,
         revealed: true,
         deck: "fibonacci",
+        round: 0,
       },
     };
     socket.emitMessage(snapshot);
     await settleNotifications();
     expect(tab.shown).toEqual([]);
     const event = { stream: "server", sequence: 1, actor: "admin" };
-    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin" }, event });
+    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin", round: 1 }, event });
     await settleNotifications();
     expect(tab.shown.at(-1)?.title).toBe("room1 — New round started");
     socket.emitMessage({
       type: "voteStatus",
-      data: { revealed: true, votes: { admin: "5" } },
+      data: { revealed: true, votes: { admin: "5" }, round: 1 },
       event: { ...event, sequence: 2 },
     });
     await settleNotifications();
     expect(tab.shown.at(-1)?.title).toBe("room1 — Votes revealed");
     socket.emitMessage({
       type: "voteStatus",
-      data: { revealed: false, votes: { admin: "?" } },
+      data: { revealed: false, votes: { admin: "?" }, round: 1 },
       event: { ...event, sequence: 3 },
     });
     socket.emitMessage({
       type: "voteStatus",
-      data: { revealed: true, votes: { admin: "5" } },
+      data: { revealed: true, votes: { admin: "5" }, round: 1 },
       event: { ...event, sequence: 4 },
     });
     await settleNotifications();
     expect(tab.shown).toHaveLength(3);
     socket.emitMessage({
       type: "deckChanged",
-      data: { deck: "tshirt" },
+      data: { deck: "tshirt", round: 2 },
       event: { ...event, sequence: 5 },
     });
     await settleNotifications();
@@ -254,12 +462,12 @@ it("suppresses the admin's own native alerts and uses original foreground sound 
   socket.emitOpen();
   socket.emitMessage({
     type: "deckChanged",
-    data: { deck: "tshirt" },
+    data: { deck: "tshirt", round: 2 },
     event: { stream: "server", sequence: 1, actor: "admin" },
   });
   socket.emitMessage({
     type: "voteStatus",
-    data: { revealed: true, votes: {} },
+    data: { revealed: true, votes: {}, round: 1 },
     event: { stream: "server", sequence: 2, actor: "admin" },
   });
   await settleNotifications();
@@ -269,7 +477,7 @@ it("suppresses the admin's own native alerts and uses original foreground sound 
   vi.spyOn(performance, "now").mockReturnValue(10_000);
   socket.emitMessage({
     type: "votesCleared",
-    data: { clearedBy: "other" },
+    data: { clearedBy: "other", round: 1 },
     event: { stream: "server", sequence: 3, actor: "other" },
   });
   await settleNotifications();
@@ -278,7 +486,7 @@ it("suppresses the admin's own native alerts and uses original foreground sound 
   vi.spyOn(performance, "now").mockReturnValue(20_000);
   socket.emitMessage({
     type: "voteStatus",
-    data: { revealed: true, votes: {} },
+    data: { revealed: true, votes: {}, round: 1 },
     event: { stream: "server", sequence: 4, actor: "other" },
   });
   await settleNotifications();
@@ -304,7 +512,7 @@ it("respects Sound being disabled in another tab before a foreground cue", async
   socket.emitOpen();
   socket.emitMessage({
     type: "votesCleared",
-    data: { clearedBy: "admin" },
+    data: { clearedBy: "admin", round: 1 },
     event: { stream: "server", sequence: 1, actor: "admin" },
   });
   await settleNotifications();

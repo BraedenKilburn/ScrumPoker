@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { ServerMessage } from "@shared/types";
+import { CloseCode, CloseReason, type ServerMessage } from "@shared/types";
 
 /**
  * The one suite that drives the real entrypoint: Bun's fetch handler, the
@@ -52,6 +52,39 @@ function join(params: Record<string, string>) {
       clearTimeout(timer);
       reject(new Error("socket error"));
     };
+  });
+}
+
+/** Resolve with the first message of `type` that arrives from now on. */
+function next(socket: WebSocket, type: ServerMessage["type"]) {
+  return new Promise<ServerMessage>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`timed out waiting for ${type}`)), 2000);
+    socket.addEventListener("message", (event) => {
+      const msg = JSON.parse(event.data as string) as ServerMessage;
+      if (msg.type === type) {
+        clearTimeout(timer);
+        resolve(msg);
+      }
+    });
+  });
+}
+
+/** Resolve with the close frame the socket receives. */
+function closeOf(socket: WebSocket) {
+  return new Promise<{ code: number; reason: string }>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timed out waiting for close")), 2000);
+    socket.addEventListener("close", (event) => {
+      clearTimeout(timer);
+      resolve({ code: event.code, reason: event.reason });
+    });
+  });
+}
+
+/** Resolve once the socket has fully closed. */
+function closed(socket: WebSocket) {
+  return new Promise<void>((resolve) => {
+    if (socket.readyState === WebSocket.CLOSED) return resolve();
+    socket.addEventListener("close", () => resolve());
   });
 }
 
@@ -136,6 +169,95 @@ describe("server", () => {
 
       first.socket.close();
       second.socket.close();
+    });
+  });
+
+  describe("stale sockets", () => {
+    test("a member's pre-closure socket closing after they rejoined the re-created room leaves them registered", async () => {
+      const room = "stale-socket";
+      const admin = await join({ roomId: room, username: "admin" });
+      const oldVoter = await join({ roomId: room, username: "voter" });
+
+      // The room ends while the voter's old socket is still open.
+      const roomClosed = next(oldVoter.socket, "roomClosed");
+      admin.socket.close(1000, CloseReason.UserLeft);
+      await roomClosed;
+
+      // The room is re-created and the voter rejoins on a new socket.
+      const newAdmin = await join({ roomId: room, username: "admin" });
+      const newVoter = await join({ roomId: room, username: "voter" });
+
+      // Only now does the old socket's close reach the server.
+      oldVoter.socket.close();
+      await closed(oldVoter.socket);
+
+      const reveal = next(newVoter.socket, "voteStatus");
+      newAdmin.socket.send(JSON.stringify({ type: "revealVotes" }));
+      expect(await reveal).toMatchObject({ type: "voteStatus", data: { revealed: true } });
+
+      newAdmin.socket.close();
+      newVoter.socket.close();
+    });
+  });
+
+  describe("same-tab reconnect", () => {
+    test("a same-session reconnect while the first socket is open takes over its seat", async () => {
+      const room = "takeover";
+      const admin = await join({ roomId: room, username: "admin" });
+      const first = await join({ roomId: room, username: "voter", session: "tab-1" });
+      const firstClose = closeOf(first.socket);
+
+      const second = await join({ roomId: room, username: "voter", session: "tab-1" });
+
+      expect(await firstClose).toEqual({ code: 1000, reason: CloseReason.Superseded });
+
+      // The new socket is the one the room reaches.
+      const reveal = next(second.socket, "voteStatus");
+      admin.socket.send(JSON.stringify({ type: "revealVotes" }));
+      expect(await reveal).toMatchObject({ type: "voteStatus", data: { revealed: true } });
+
+      admin.socket.close();
+      second.socket.close();
+    });
+
+    test("a different session under a live name is refused with UsernameTaken", async () => {
+      const room = "takeover-refused";
+      const first = await join({ roomId: room, username: "admin", session: "tab-1" });
+
+      const other = new WebSocket(wsUrl({ roomId: room, username: "admin", session: "tab-2" }));
+      const { code } = await closeOf(other);
+
+      expect(code).toBe(CloseCode.UsernameTaken);
+      expect(first.socket.readyState).toBe(WebSocket.OPEN);
+
+      first.socket.close();
+    });
+  });
+
+  describe("admin presence", () => {
+    test("the admin's page unloading (1001) keeps the room and tells members the admin lost connection", async () => {
+      const room = "admin-reload";
+      const admin = await join({ roomId: room, username: "admin" });
+      const voter = await join({ roomId: room, username: "voter" });
+
+      const disconnected = next(voter.socket, "userDisconnected");
+      admin.socket.close(1001, "");
+
+      expect(await disconnected).toEqual({
+        type: "userDisconnected",
+        data: { username: "admin" },
+      });
+      expect(await (await probe(room)).json()).toMatchObject({ exists: true });
+
+      // The admin comes back inside the grace period and still holds the role.
+      const returning = await join({ roomId: room, username: "admin" });
+      expect(returning.messages.at(-1)).toMatchObject({
+        type: "joinRoomSuccess",
+        data: { admin: "admin" },
+      });
+
+      returning.socket.close(1000, CloseReason.UserLeft);
+      await closed(voter.socket);
     });
   });
 
