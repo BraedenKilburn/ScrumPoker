@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import Drawer from "primevue/drawer";
 import type { RoomMember, SpectatorMember } from "@/modules/roomState";
-import { getAvatarColor, getInitials, paletteVar } from "@/modules/avatarColor";
+import MemberAvatar from "@/components/MemberAvatar.vue";
 import CrownIcon from "@primeicons/vue/crown";
 import EyeIcon from "@primeicons/vue/eye";
 import TrashIcon from "@primeicons/vue/trash";
@@ -51,9 +51,7 @@ const manageableMembers = computed(() => [
       <div v-if="manageableMembers.length" class="manage">
         <ul>
           <li v-for="m in manageableMembers" :key="m.name">
-            <span class="avatar" :style="{ background: paletteVar[getAvatarColor(m.name)] }">
-              {{ getInitials(m.name) }}
-            </span>
+            <MemberAvatar class="avatar" :name="m.name" :avatar="m.avatar" />
             <span class="name">
               {{ m.name }}
               <!-- An <svg> shows no tooltip for a title attribute, so the

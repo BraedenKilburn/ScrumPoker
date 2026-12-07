@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CloseCode, CloseReason } from "@shared/types";
+import { CloseCode, CloseReason, type AvatarEmoji } from "@shared/types";
 import { ConnectionManager } from "../connectionManager";
 import { DisconnectManager } from "../disconnectManager";
 import { InMemoryRoomManager } from "../roomManager";
@@ -27,10 +27,11 @@ function setup() {
   function connect(
     username: string,
     role?: "voter" | "spectator",
-    options: { holdClose?: boolean; session?: string } = {},
+    options: { holdClose?: boolean; session?: string; avatar?: AvatarEmoji } = {},
   ) {
     const ws = fakeSocket("room1", username);
     if (role) ws.data.role = role;
+    if (options.avatar) ws.data.avatar = options.avatar;
     if (options.session) ws.data.session = options.session;
     ws.holdClose = options.holdClose ?? false;
     ws.onClose = (code, reason) => membership.depart(ws, code, reason);
@@ -80,6 +81,20 @@ describe("roomMembership", () => {
 
       expect(calls.at(-2)).toMatchObject({
         msg: { type: "userJoined", data: { username: "watcher", role: "spectator" } },
+      });
+    });
+
+    test("a joiner's emoji avatar is announced to the room and carried in snapshots", () => {
+      const { calls, connect } = setup();
+      connect("admin");
+
+      connect("fox", undefined, { avatar: "🦊" });
+
+      expect(calls.at(-2)).toMatchObject({
+        msg: { type: "userJoined", data: { username: "fox", role: "voter", avatar: "🦊" } },
+      });
+      expect(calls.at(-1)).toMatchObject({
+        msg: { type: "joinRoomSuccess", data: { avatars: { fox: "🦊" } } },
       });
     });
 

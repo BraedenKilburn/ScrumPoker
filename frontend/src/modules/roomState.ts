@@ -1,5 +1,6 @@
 import { computed, readonly, ref, type Ref } from "vue";
 import {
+  type AvatarEmoji,
   decks,
   defaultDeckId,
   isSpecialToken,
@@ -12,6 +13,8 @@ import {
 
 export type RoomMember = {
   name: string;
+  /** Absent when the member shows initials. */
+  avatar?: AvatarEmoji;
   point?: string;
   isAdmin: boolean;
   isCurrentUser: boolean;
@@ -19,6 +22,7 @@ export type RoomMember = {
 
 export type SpectatorMember = {
   name: string;
+  avatar?: AvatarEmoji;
   isAdmin: boolean;
   isCurrentUser: boolean;
 };
@@ -40,6 +44,8 @@ export function createRoomState({ me }: { me: Ref<string> }) {
   // read below is voters-only by construction.
   const votes = ref<Map<string, string | undefined>>(new Map());
   const spectators = ref<Set<string>>(new Set());
+  // Fixed for a seat's lifetime: set on arrival, dropped on departure.
+  const avatars = ref<Map<string, AvatarEmoji>>(new Map());
   const admin = ref("");
   const ownVote = ref<string | undefined>(undefined);
   const votesVisible = ref(false);
@@ -68,6 +74,7 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     Array.from(votes.value.entries())
       .map(([name, point]) => ({
         name,
+        avatar: avatars.value.get(name),
         point,
         isAdmin: name === admin.value,
         isCurrentUser: name === me.value,
@@ -81,6 +88,7 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     Array.from(spectators.value)
       .map((name) => ({
         name,
+        avatar: avatars.value.get(name),
         isAdmin: name === admin.value,
         isCurrentUser: name === me.value,
       }))
@@ -98,6 +106,8 @@ export function createRoomState({ me }: { me: Ref<string> }) {
   function adoptSnapshot(snapshot: RoomSnapshot) {
     replaceVotes(snapshot.participants);
     spectators.value = new Set(snapshot.spectators);
+    // A backend from before avatars sends none: everyone shows initials.
+    avatars.value = new Map(Object.entries(snapshot.avatars ?? {}));
     admin.value = snapshot.admin;
     votesLocked.value = snapshot.locked;
     votesVisible.value = snapshot.revealed;
@@ -183,14 +193,17 @@ export function createRoomState({ me }: { me: Ref<string> }) {
     advanceRound(newRound);
   }
 
-  function memberArrived(name: string, role: ParticipantRole) {
+  function memberArrived(name: string, role: ParticipantRole, avatar?: AvatarEmoji) {
     if (role === "spectator") spectators.value.add(name);
     else votes.value.set(name, undefined);
+    if (avatar) avatars.value.set(name, avatar);
+    else avatars.value.delete(name);
   }
 
   function memberLeft(name: string) {
     votes.value.delete(name);
     spectators.value.delete(name);
+    avatars.value.delete(name);
   }
 
   function adminChanged(name: string) {

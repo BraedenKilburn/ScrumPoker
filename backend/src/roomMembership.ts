@@ -149,7 +149,7 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
     disconnectManager.cancelDisconnect(roomId, username);
 
     try {
-      roomManager.joinRoom(roomId, username, ws.data.deck, ws.data.role);
+      roomManager.joinRoom(roomId, username, ws.data.deck, ws.data.role, ws.data.avatar);
     } catch (error) {
       ws.close(CloseCode.UsernameTaken, (error as Error).message);
       return;
@@ -158,11 +158,16 @@ export function createRoomMembership(deps: RoomMembershipDeps) {
     ws.subscribe(roomId);
     connectionManager.registerConnection(roomId, username, ws);
 
-    // Role comes from room state, not the query param, so the broadcast
-    // matches what joinRoom actually recorded.
+    // Role and avatar come from room state, not the query params, so the
+    // broadcast matches what joinRoom actually recorded.
+    const avatar = roomManager.getAvatar(roomId, username);
     broadcaster.toRoomExcept(ws, {
       type: "userJoined",
-      data: { username, role: roomManager.isSpectator(roomId, username) ? "spectator" : "voter" },
+      data: {
+        username,
+        role: roomManager.isSpectator(roomId, username) ? "spectator" : "voter",
+        ...(avatar ? { avatar } : {}),
+      },
     });
 
     broadcaster.reply(ws, joinRoomSuccessMessage(roomId, roomManager, username));
