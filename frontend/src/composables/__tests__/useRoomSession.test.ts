@@ -258,6 +258,16 @@ describe("useRoomSession avatar", () => {
     expect(avatarOf(FakeSocket.instances[0]!)).toBe("🦊");
   });
 
+  it("sends and remembers an avatar picked in the welcome dialog", () => {
+    const session = useRoomSession("room1");
+    session.usernameModel.value = "voter";
+    session.avatarModel.value = "🐙";
+    session.join();
+
+    expect(avatarOf(FakeSocket.instances[0]!)).toBe("🐙");
+    expect(localStorage.getItem("avatar-emoji")).toBe("🐙");
+  });
+
   it("sends none for initials, or for a value the allowlist no longer has", () => {
     localStorage.setItem("avatar-emoji", "not-an-emoji");
     const session = useRoomSession("room1");

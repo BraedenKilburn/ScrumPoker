@@ -3,7 +3,7 @@ import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { useToast } from "primevue/usetoast";
 import { decks, isDeckId, normalizeRoomId, type DeckId, type ServerMessage } from "@shared/types";
-import { loadAvatar } from "@/modules/avatarPreference";
+import { loadAvatar, saveAvatar } from "@/modules/avatarPreference";
 import { sessionIdStorageKey, usernameKey } from "@/modules/constants";
 import {
   createRoomConnection,
@@ -79,15 +79,15 @@ export function useRoomSession(
   // own seat while the server still holds the old socket. Created on join,
   // kept across a reload, and forgotten on a deliberate leave.
   const sessionId = ref<string | null>(null);
-  // The device's avatar is read once per visit: Home is the only place
-  // that changes it, and the room is left to get there.
-  const avatar = loadAvatar();
+  // The device's avatar, prefilled like the name; a direct-link joiner can
+  // change it in the welcome dialog before connecting.
+  const avatarModel = ref(loadAvatar());
   const wsUrl = computed(() => {
     const url = new URL(socketUrl);
     url.searchParams.append("roomId", roomId.value);
     url.searchParams.append("username", username.value);
     if (sessionId.value) url.searchParams.append("session", sessionId.value);
-    if (avatar) url.searchParams.append("avatar", avatar);
+    if (avatarModel.value) url.searchParams.append("avatar", avatarModel.value);
     if (pendingDeck.value) url.searchParams.append("deck", pendingDeck.value);
     if (joinAsSpectator.value) url.searchParams.append("role", "spectator");
     return url;
@@ -235,6 +235,7 @@ export function useRoomSession(
   function join() {
     if (!roomId.value || !usernameModel.value) return;
     store.setUsername(usernameModel.value);
+    saveAvatar(avatarModel.value);
     // Keep `?role=` truthful so a refresh rejoins with the same role — set it
     // when spectating, drop it when voting (the dialog can toggle either way).
     const desiredRole = joinAsSpectator.value ? "spectator" : undefined;
@@ -330,6 +331,7 @@ export function useRoomSession(
     notificationDescription: notifications.notificationDescription,
     toggleNotifications: notifications.toggleNotifications,
     adminSheetOpen,
+    avatarModel,
     canReact: reactions.canReact,
     connectionStatus,
     copiedRoomLink,
