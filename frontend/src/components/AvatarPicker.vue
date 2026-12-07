@@ -10,7 +10,12 @@ import TimesIcon from "@primeicons/vue/times";
  * every allowlisted emoji. Picking keeps it open so people can try a few;
  * Escape, the close button or a click outside dismisses it.
  */
-const props = defineProps<{ name: string; avatar: AvatarEmoji | null }>();
+const props = defineProps<{
+  name: string;
+  avatar: AvatarEmoji | null;
+  /** Take a row in the host's layout instead of floating under it (dialogs clip overlays). */
+  inline?: boolean;
+}>();
 
 const emit = defineEmits<{
   pick: [avatar: AvatarEmoji | null];
@@ -30,7 +35,10 @@ function onKeydown(event: KeyboardEvent) {
 
 // The toggle button sits outside the panel and handles its own clicks, so
 // it opts out with data-avatar-toggle rather than closing then reopening.
+// An inline picker stays open: it is part of the layout, so closing it on
+// pointerdown would shift whatever was clicked out from under the pointer.
 function onPointerDown(event: PointerEvent) {
+  if (props.inline) return;
   const target = event.target as Element | null;
   if (!target || panel.value?.contains(target) || target.closest("[data-avatar-toggle]")) return;
   emit("close");
@@ -48,7 +56,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="panel" class="avatar-picker" role="dialog" aria-label="Pick an avatar">
+  <div
+    ref="panel"
+    class="avatar-picker"
+    :class="{ inline }"
+    role="dialog"
+    aria-label="Pick an avatar"
+  >
     <div class="picker-head">
       <p>Pick an avatar</p>
       <div class="picker-actions">
@@ -108,6 +122,15 @@ onBeforeUnmount(() => {
   box-shadow:
     0 1px 0 rgb(var(--edge-highlight) / 8%) inset,
     0 1.5rem 4rem rgb(var(--shadow-color) / 45%);
+
+  &.inline {
+    position: static;
+    /* Last, on its own row, whatever its place among the host's children. */
+    order: 1;
+    grid-column: 1 / -1;
+    padding: 0.85rem;
+    box-shadow: none;
+  }
 }
 
 .picker-head {

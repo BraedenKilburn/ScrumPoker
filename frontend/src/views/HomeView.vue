@@ -8,8 +8,7 @@ import {
   type DeckId,
   type ParticipantRole,
 } from "@shared/types";
-import AvatarPicker from "@/components/AvatarPicker.vue";
-import MemberAvatar from "@/components/MemberAvatar.vue";
+import AvatarChooser from "@/components/AvatarChooser.vue";
 import PointCard from "@/components/PointCard.vue";
 import RoleToggle from "@/components/RoleToggle.vue";
 import type { RecentRoom } from "@/composables/useRecentRooms";
@@ -21,7 +20,6 @@ import { deckTone } from "@/modules/deckTone";
 import { useRootStore } from "@/stores/root";
 import ChevronRightIcon from "@primeicons/vue/chevron-right";
 import CloneIcon from "@primeicons/vue/clone";
-import PencilIcon from "@primeicons/vue/pencil";
 import SignInIcon from "@primeicons/vue/sign-in";
 import SparklesIcon from "@primeicons/vue/sparkles";
 import SpinnerIcon from "@primeicons/vue/spinner";
@@ -35,7 +33,6 @@ const joinRole = ref<ParticipantRole>("voter");
 // Saved as soon as it's picked: it's a device preference, not part of
 // one join, so closing the picker without joining still keeps it.
 const avatar = ref<AvatarEmoji | null>(loadAvatar());
-const avatarPickerOpen = ref(false);
 watch(avatar, saveAvatar);
 
 const store = useRootStore();
@@ -199,17 +196,7 @@ const disabled = computed(() => !username.value || submitting.value);
 
         <div class="field-stack">
           <div class="identity-row">
-            <button
-              type="button"
-              class="avatar-button"
-              data-avatar-toggle
-              aria-label="Change avatar"
-              :aria-expanded="avatarPickerOpen"
-              @click="avatarPickerOpen = !avatarPickerOpen"
-            >
-              <MemberAvatar class="avatar" :name="username" :avatar="avatar" />
-              <span class="edit-badge"><PencilIcon class="pi" aria-hidden="true" /></span>
-            </button>
+            <AvatarChooser v-model="avatar" :name="username" />
 
             <FloatLabel variant="on">
               <InputText
@@ -221,14 +208,6 @@ const disabled = computed(() => !username.value || submitting.value);
               />
               <label for="username">Display name</label>
             </FloatLabel>
-
-            <AvatarPicker
-              v-if="avatarPickerOpen"
-              :name="username"
-              :avatar="avatar"
-              @pick="avatar = $event"
-              @close="avatarPickerOpen = false"
-            />
           </div>
 
           <FloatLabel variant="on">
@@ -495,72 +474,6 @@ const disabled = computed(() => !username.value || submitting.value);
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 0.85rem;
-}
-
-.avatar-button {
-  position: relative;
-  padding: 0;
-  border: 0;
-  border-radius: 0.85rem;
-  background: transparent;
-  cursor: pointer;
-  transition: transform 0.15s ease;
-
-  .avatar {
-    display: grid;
-    place-items: center;
-    width: 4.5rem;
-    height: 4.5rem;
-    border-radius: 0.85rem;
-    color: #0a0a0a;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 1.44rem;
-    font-weight: 800;
-    letter-spacing: 0.02em;
-    box-shadow: 0 4px 12px rgb(var(--shadow-color) / 30%);
-  }
-
-  .edit-badge {
-    position: absolute;
-    right: -6px;
-    bottom: -6px;
-    display: grid;
-    place-items: center;
-    width: 1.6rem;
-    height: 1.6rem;
-    border-radius: 999px;
-    background: var(--p-content-background);
-    box-shadow: 0 0 0 1px var(--p-content-border-color);
-    color: var(--p-text-muted-color);
-    transition: color 0.15s ease;
-
-    .pi {
-      font-size: 0.65rem;
-    }
-  }
-
-  &:hover:not([aria-expanded="true"]) {
-    transform: translateY(-2px);
-  }
-
-  &:hover .edit-badge,
-  &[aria-expanded="true"] .edit-badge {
-    color: var(--p-text-color);
-  }
-
-  &[aria-expanded="true"],
-  &:focus-visible {
-    outline: 2px solid var(--p-primary-color);
-    outline-offset: 2px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-
-    &:hover:not([aria-expanded="true"]) {
-      transform: none;
-    }
-  }
 }
 
 .join-as {
