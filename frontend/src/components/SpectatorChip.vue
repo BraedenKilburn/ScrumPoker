@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { getAvatarColor, getInitials, paletteVar } from "@/modules/avatarColor";
+import type { AvatarEmoji } from "@shared/types";
+import MemberAvatar from "@/components/MemberAvatar.vue";
 import CrownIcon from "@primeicons/vue/crown";
 import EyeIcon from "@primeicons/vue/eye";
 import TimesIcon from "@primeicons/vue/times";
 
 const props = defineProps<{
   name: string;
+  avatar?: AvatarEmoji;
   isAdmin?: boolean;
   isCurrentUser?: boolean;
   canManageAdmin?: boolean;
@@ -18,14 +20,12 @@ defineEmits<{
   remove: [];
 }>();
 
-const initials = computed(() => getInitials(props.name));
-const avatarBg = computed(() => paletteVar[getAvatarColor(props.name)]);
 const displayName = computed(() => (props.isCurrentUser ? "You" : props.name));
 </script>
 
 <template>
   <div class="spectator-chip" :class="{ 'is-current': isCurrentUser }">
-    <span class="avatar" :style="{ background: avatarBg }">{{ initials }}</span>
+    <MemberAvatar class="avatar" :name="name" :avatar="avatar" />
     <span class="name">{{ displayName }}</span>
     <!-- The crown outranks the eye: the spectator row already says
          "watching", so only the admin fact earns the icon slot. -->

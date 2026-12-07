@@ -3,6 +3,7 @@ import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { useToast } from "primevue/usetoast";
 import { decks, isDeckId, normalizeRoomId, type DeckId, type ServerMessage } from "@shared/types";
+import { loadAvatar } from "@/modules/avatarPreference";
 import { sessionIdStorageKey, usernameKey } from "@/modules/constants";
 import {
   createRoomConnection,
@@ -78,11 +79,15 @@ export function useRoomSession(
   // own seat while the server still holds the old socket. Created on join,
   // kept across a reload, and forgotten on a deliberate leave.
   const sessionId = ref<string | null>(null);
+  // The device's avatar is read once per visit: Home is the only place
+  // that changes it, and the room is left to get there.
+  const avatar = loadAvatar();
   const wsUrl = computed(() => {
     const url = new URL(socketUrl);
     url.searchParams.append("roomId", roomId.value);
     url.searchParams.append("username", username.value);
     if (sessionId.value) url.searchParams.append("session", sessionId.value);
+    if (avatar) url.searchParams.append("avatar", avatar);
     if (pendingDeck.value) url.searchParams.append("deck", pendingDeck.value);
     if (joinAsSpectator.value) url.searchParams.append("role", "spectator");
     return url;
@@ -161,7 +166,7 @@ export function useRoomSession(
         reactions.applyRateLimit(msg.data.retryAfterMs);
         break;
       case "userJoined":
-        room.memberArrived(msg.data.username, msg.data.role);
+        room.memberArrived(msg.data.username, msg.data.role, msg.data.avatar);
         if (msg.data.role === "spectator") {
           addNotification(`${msg.data.username} is watching the room`);
         } else {

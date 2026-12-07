@@ -90,6 +90,50 @@ export function isReactionEmoji(value: unknown): value is ReactionEmoji {
 }
 
 /**
+ * The emoji a member may wear on their seat instead of their initials.
+ * A closed set, so the backend can refuse anything else at the door and
+ * every client can render whatever a snapshot carries.
+ */
+export const avatarEmojis = [
+  "🦊",
+  "🐼",
+  "🐸",
+  "🐙",
+  "🦉",
+  "🐢",
+  "🦄",
+  "🐝",
+  "🐧",
+  "🦁",
+  "🐨",
+  "🐯",
+  "🐳",
+  "🦖",
+  "🦔",
+  "🐌",
+  "🌵",
+  "🍄",
+  "🌻",
+  "🔥",
+  "⚡",
+  "🌙",
+  "🪐",
+  "🎲",
+  "🎯",
+  "🧩",
+  "🚀",
+  "🛸",
+  "🍕",
+  "🌮",
+  "🍩",
+] as const;
+export type AvatarEmoji = (typeof avatarEmojis)[number];
+
+export function isAvatarEmoji(value: unknown): value is AvatarEmoji {
+  return typeof value === "string" && (avatarEmojis as readonly string[]).includes(value);
+}
+
+/**
  * A participant's role in the room. Voters play cards and count toward
  * the X/Y voted tally; spectators are present but structurally out of
  * the vote — no card slot, no vote entry, never counted.
@@ -120,6 +164,8 @@ export type WebSocketData = {
   deck?: DeckId;
   /** Role chosen at join — defaults to voter when absent. */
   role?: ParticipantRole;
+  /** Emoji avatar chosen on this device — initials when absent. */
+  avatar?: AvatarEmoji;
   /**
    * The tab's session id, from the `session` query param. Not
    * authentication: it only tells "this tab again" from "someone else with
@@ -239,6 +285,8 @@ export type JoinRoomSuccessMessage = {
     participants: Record<string, string | null>;
     /** Usernames watching the room without voting. */
     spectators: string[];
+    /** Emoji avatars by username; a member absent here shows initials. */
+    avatars: Record<string, AvatarEmoji>;
     admin: string;
     locked: boolean;
     revealed: boolean;
@@ -250,7 +298,8 @@ export type JoinRoomSuccessMessage = {
 
 export type UserJoinedMessage = {
   type: "userJoined";
-  data: { username: string; role: ParticipantRole };
+  /** `avatar` is absent when the member shows initials. */
+  data: { username: string; role: ParticipantRole; avatar?: AvatarEmoji };
 };
 
 export type UserLeftMessage = {

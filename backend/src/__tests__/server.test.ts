@@ -172,6 +172,21 @@ describe("server", () => {
     });
   });
 
+  describe("avatar param", () => {
+    test("an allowlisted emoji is worn; anything else falls back to initials", async () => {
+      const room = "avatar-param";
+      const admin = await join({ roomId: room, username: "admin", avatar: "🦊" });
+      const voter = await join({ roomId: room, username: "voter", avatar: "<script>" });
+
+      const snapshot = voter.messages.find((msg) => msg.type === "joinRoomSuccess");
+      expect(snapshot).toMatchObject({ data: { avatars: { admin: "🦊" } } });
+      if (snapshot?.type === "joinRoomSuccess") expect(snapshot.data.avatars.voter).toBeUndefined();
+
+      admin.socket.close();
+      voter.socket.close();
+    });
+  });
+
   describe("stale sockets", () => {
     test("a member's pre-closure socket closing after they rejoined the re-created room leaves them registered", async () => {
       const room = "stale-socket";

@@ -9,6 +9,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
     participants: {},
     spectators: [],
+    avatars: {},
     admin: "admin",
     locked: false,
     revealed: false,
@@ -620,5 +621,45 @@ describe("seat", () => {
     room.adoptSnapshot(snapshot({ spectators: ["watcher"] }));
 
     expect(room.isVoter.value).toBe(false);
+  });
+});
+
+describe("avatars", () => {
+  it("puts each member's emoji on their seat or chip, and initials on the rest", () => {
+    const { room } = roomAs("alice");
+    room.adoptSnapshot(
+      snapshot({
+        participants: { alice: null, bob: null },
+        spectators: ["watcher"],
+        avatars: { alice: "🦊", watcher: "🐙" },
+      }),
+    );
+
+    expect(room.members.value.map((m) => [m.name, m.avatar])).toEqual([
+      ["alice", "🦊"],
+      ["bob", undefined],
+    ]);
+    expect(room.spectatorMembers.value[0]?.avatar).toBe("🐙");
+  });
+
+  it("follows arrivals and departures, so a returning name shows what they wear now", () => {
+    const { room } = roomAs("alice");
+    room.adoptSnapshot(snapshot({ participants: { alice: null } }));
+
+    room.memberArrived("bob", "voter", "🚀");
+    expect(room.members.value.find((m) => m.name === "bob")?.avatar).toBe("🚀");
+
+    room.memberLeft("bob");
+    room.memberArrived("bob", "voter");
+    expect(room.members.value.find((m) => m.name === "bob")?.avatar).toBeUndefined();
+  });
+
+  it("reads a snapshot without avatars (an older backend) as all initials", () => {
+    const { room } = roomAs("alice");
+    const { avatars: _, ...legacy } = snapshot({ participants: { alice: null } });
+
+    room.adoptSnapshot(legacy as Snapshot);
+
+    expect(room.members.value[0]?.avatar).toBeUndefined();
   });
 });
