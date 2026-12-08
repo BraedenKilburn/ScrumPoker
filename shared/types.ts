@@ -90,9 +90,9 @@ export function isReactionEmoji(value: unknown): value is ReactionEmoji {
 }
 
 /**
- * The emoji a member may wear on their seat instead of their initials.
- * A closed set, so the backend can refuse anything else at the door and
- * every client can render whatever a snapshot carries.
+ * Year-round suggestions for the avatar picker. Members may wear any single
+ * emoji (see `isAvatarEmoji`); these, plus whatever is in season
+ * (`./seasonalAvatars`), are just the ones a click away.
  */
 export const avatarEmojis = [
   "🦊",
@@ -100,37 +100,31 @@ export const avatarEmojis = [
   "🐸",
   "🐙",
   "🦉",
-  "🐢",
   "🦄",
   "🐝",
   "🐧",
-  "🦁",
-  "🐨",
-  "🐯",
   "🐳",
   "🦖",
-  "🦔",
-  "🐌",
-  "🌵",
   "🍄",
-  "🌻",
   "🔥",
-  "⚡",
-  "🌙",
-  "🪐",
-  "🎲",
-  "🎯",
-  "🧩",
   "🚀",
-  "🛸",
+  "🎲",
   "🍕",
-  "🌮",
-  "🍩",
 ] as const;
-export type AvatarEmoji = (typeof avatarEmojis)[number];
+/** A single emoji a member wears on their seat instead of their initials. */
+export type AvatarEmoji = string;
+
+/**
+ * Generous cap on an emoji's length: the longest standard sequences
+ * (a couple with two skin tones) are under 20 UTF-16 code units.
+ */
+const maxAvatarLength = 32;
+
+/** Exactly one emoji from Unicode's recommended (RGI) set: no text, no pairs, no stray characters. */
+const singleEmoji = /^\p{RGI_Emoji}$/v;
 
 export function isAvatarEmoji(value: unknown): value is AvatarEmoji {
-  return typeof value === "string" && (avatarEmojis as readonly string[]).includes(value);
+  return typeof value === "string" && value.length <= maxAvatarLength && singleEmoji.test(value);
 }
 
 /**
