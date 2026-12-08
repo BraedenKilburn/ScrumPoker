@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
-import { avatarEmojis, type AvatarEmoji } from "@shared/types";
+import { computed, onBeforeUnmount, onMounted, ref, useId, useTemplateRef, watch } from "vue";
+import { avatarEmojis, isAvatarEmoji, type AvatarEmoji } from "@shared/types";
+import { activeSeasonalSets } from "@shared/seasonalAvatars";
 import MemberAvatar from "@/components/MemberAvatar.vue";
 import RefreshIcon from "@primeicons/vue/refresh";
 import TimesIcon from "@primeicons/vue/times";
 
 /**
- * The avatar grid under the join form's name field: initials first, then
- * every allowlisted emoji. Picking keeps it open so people can try a few;
+ * The avatar grid under the join form's name field: whatever is in season
+ * (around a US holiday, or winter) on top, then initials and the year-round
+ * emoji, then a field for any other emoji from the device's own emoji
+ * keyboard. Picking keeps it open so people can try a few;
  * Escape, the close button or a click outside dismisses it.
  */
 const props = defineProps<{
@@ -23,9 +26,60 @@ const emit = defineEmits<{
 }>();
 
 const panel = useTemplateRef("panel");
+const fieldId = useId();
+
+// Read once per opening: the picker is short-lived, so it never straddles midnight in practice.
+const inSeason = activeSeasonalSets(new Date());
+const seasonalEmojis = [...new Set(inSeason.flatMap((set) => set.emojis))];
+const seasonCaption = inSeason.map((set) => set.name).join(" · ");
+
+const suggested = new Set<string>([...seasonalEmojis, ...avatarEmojis]);
+
+// The field shows the avatar whenever it is one the grids don't offer.
+const anyEmoji = ref("");
+const anyEmojiInvalid = ref(false);
+watch(
+  () => props.avatar,
+  (avatar) => {
+    anyEmoji.value = avatar && !suggested.has(avatar) ? avatar : "";
+    anyEmojiInvalid.value = false;
+  },
+  { immediate: true },
+);
+const wearingAnyEmoji = computed(() => !!props.avatar && anyEmoji.value === props.avatar);
+
+/**
+ * Keeps the last emoji typed or pasted, so a second pick from the emoji
+ * keyboard replaces the first and "go 🦊" still lands on the fox.
+ */
+function onAnyEmojiInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const graphemes = [
+    ...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(input.value),
+  ];
+  const emoji = graphemes.map(({ segment }) => segment).findLast(isAvatarEmoji);
+  if (emoji) {
+    input.value = anyEmoji.value = emoji;
+    anyEmojiInvalid.value = false;
+    emit("pick", emoji);
+  } else {
+    anyEmoji.value = input.value;
+    anyEmojiInvalid.value = input.value.trim() !== "";
+  }
+}
+
+// Where the OS keeps its emoji keyboard; phones have an emoji key.
+const keyboardHint = (() => {
+  const platform = navigator.platform ?? "";
+  if (/iPhone|iPad|Android/i.test(navigator.userAgent))
+    return "Use the emoji key on your keyboard.";
+  if (/Mac/i.test(platform)) return "Press Ctrl + Cmd + Space for the emoji keyboard.";
+  if (/Win/i.test(platform)) return "Press Win + . for the emoji keyboard.";
+  return "Paste an emoji from anywhere.";
+})();
 
 function surpriseMe() {
-  const pool = avatarEmojis.filter((emoji) => emoji !== props.avatar);
+  const pool = [...seasonalEmojis, ...avatarEmojis].filter((emoji) => emoji !== props.avatar);
   emit("pick", pool[Math.floor(Math.random() * pool.length)]);
 }
 
@@ -76,6 +130,26 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <section v-if="seasonalEmojis.length" class="season" aria-label="In season">
+      <p class="season-caption">
+        <span>In season</span>
+        {{ seasonCaption }}
+      </p>
+      <div class="picker-grid">
+        <button
+          v-for="emoji in seasonalEmojis"
+          :key="emoji"
+          type="button"
+          class="cell"
+          :aria-label="emoji"
+          :aria-pressed="avatar === emoji"
+          @click="emit('pick', emoji)"
+        >
+          {{ emoji }}
+        </button>
+      </div>
+    </section>
+
     <div class="picker-grid">
       <button
         type="button"
@@ -97,6 +171,28 @@ onBeforeUnmount(() => {
       >
         {{ emoji }}
       </button>
+    </div>
+
+    <div class="any-emoji">
+      <label :for="`${fieldId}-input`">Any emoji</label>
+      <input
+        :id="`${fieldId}-input`"
+        :value="anyEmoji"
+        :class="{ worn: wearingAnyEmoji }"
+        :aria-invalid="anyEmojiInvalid"
+        :aria-describedby="`${fieldId}-hint`"
+        type="text"
+        inputmode="text"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="🙂"
+        @input="onAnyEmojiInput"
+      />
+      <p :id="`${fieldId}-hint`" :class="{ invalid: anyEmojiInvalid }">
+        {{
+          anyEmojiInvalid ? "That isn't an emoji. Try one from the emoji keyboard." : keyboardHint
+        }}
+      </p>
     </div>
 
     <p class="picker-note">
@@ -197,6 +293,27 @@ onBeforeUnmount(() => {
   gap: 0.3rem;
 }
 
+.season {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px dashed var(--p-content-border-color);
+}
+
+.season-caption {
+  margin: 0;
+  color: var(--p-text-muted-color);
+  font-size: 0.75rem;
+  line-height: 1.4;
+
+  span {
+    margin-right: 0.35rem;
+    color: var(--p-primary-color);
+    font-weight: 700;
+  }
+}
+
 .cell {
   display: grid;
   place-items: center;
@@ -241,6 +358,63 @@ onBeforeUnmount(() => {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 0.68rem;
     font-weight: 800;
+  }
+}
+
+.any-emoji {
+  display: grid;
+  grid-template-columns: auto 3rem 1fr;
+  align-items: center;
+  gap: 0.6rem;
+
+  label {
+    color: var(--p-text-muted-color);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  input {
+    width: 3rem;
+    height: 2.4rem;
+    padding: 0;
+    border: 1px solid var(--p-content-border-color);
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--p-text-color);
+    font: inherit;
+    font-size: 1.35rem;
+    text-align: center;
+
+    &::placeholder {
+      opacity: 0.35;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--p-primary-color);
+      outline-offset: 1px;
+    }
+
+    &.worn {
+      border-color: var(--p-primary-color);
+      background: color-mix(in srgb, var(--p-primary-color) 16%, transparent);
+    }
+
+    &[aria-invalid="true"] {
+      border-color: var(--p-red-400);
+    }
+  }
+
+  p {
+    margin: 0;
+    color: var(--p-text-muted-color);
+    font-size: 0.75rem;
+    line-height: 1.4;
+
+    &.invalid {
+      color: var(--p-red-400);
+    }
   }
 }
 

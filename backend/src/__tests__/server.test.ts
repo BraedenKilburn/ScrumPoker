@@ -185,6 +185,26 @@ describe("server", () => {
       admin.socket.close();
       voter.socket.close();
     });
+
+    test("any single emoji is worn, from a seasonal one to a skin-toned or joined sequence", async () => {
+      const room = "avatar-any";
+      const admin = await join({ roomId: room, username: "admin", avatar: "🎃" });
+      const voter = await join({ roomId: room, username: "voter", avatar: "👍🏽" });
+      const guest = await join({ roomId: room, username: "guest", avatar: "👨‍👩‍👧" });
+      const pair = await join({ roomId: room, username: "pair", avatar: "🦊🦊" });
+
+      const snapshot = pair.messages.find((msg) => msg.type === "joinRoomSuccess");
+      expect(snapshot).toMatchObject({
+        data: { avatars: { admin: "🎃", voter: "👍🏽", guest: "👨‍👩‍👧" } },
+      });
+      if (snapshot?.type === "joinRoomSuccess") expect(snapshot.data.avatars.pair).toBeUndefined();
+
+      guest.socket.close();
+      pair.socket.close();
+
+      admin.socket.close();
+      voter.socket.close();
+    });
   });
 
   describe("stale sockets", () => {
