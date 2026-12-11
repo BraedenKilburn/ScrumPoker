@@ -29,7 +29,7 @@ jobs:
       # Vite and Vitest run under Node (bun run without --bun), so pin it to
       # the same version the deploy host builds with.
       - name: Set up Node
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .node-version
 
