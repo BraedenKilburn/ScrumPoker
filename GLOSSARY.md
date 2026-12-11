@@ -38,15 +38,35 @@ Membership transitions live in one place, `backend/src/roomMembership.ts`
 sequences the room roster, the connection registry and the disconnect
 registry together; nothing else may mutate more than one of them.
 
-A room ends when it loses its admin, and only then: any other member can
-leave without ending the session, and the admin is necessarily the last
+A room ends when it loses its admin, and only then: the admin leaving
+deliberately, or the admin's [Grace period](#grace-period) expiring. A
+dropped admin is merely absent, like any other member. Any other member
+can leave without ending the session, and the admin is necessarily the last
 one standing because `transferAdmin` moves the role rather than vacating
 it. `leaveRoom` reports this as `destroyed` — the room is gone and the
 remaining members must be told.
 
+When a room ends, for any reason, the server broadcasts `roomClosed`,
+then closes every socket still registered for the room with the close
+reason `Room closed`, drops the room's entry in the connection registry,
+and clears its Grace entries and its removal memory. Nothing from an ended room — a late close,
+a stray broadcast — lingers into a room later re-created under the same
+id. A client never reconnects after a `Room closed` close.
+
+**Removal memory.** `evict` remembers the removed member's name and
+session id for one Grace-period length, whether they were connected or
+absent. An arrival with that name *and* that session — the removed tab's
+own automatic reconnect — is sent `youWereRemoved`, closed with
+`Removed by admin`, and never registered. A different (or missing)
+session under the name is a fresh join: a deliberate rejoin from Home, or
+a different person. The room hears about a removal once
+(`participantRemoved`), never a later `userLeft`.
+
 ## Presence
 
-Whether a member holds a live socket right now. Presence is *not*
+Whether a member holds a live socket right now — specifically, the
+member's **current** socket: the one registered for them in the
+connection registry. Presence is *not*
 membership: the two disagree for the length of a
 [Grace period](#grace-period), and that gap is the whole reason both
 facts are tracked. `ConnectionManager` owns presence; `RoomManager` owns
@@ -55,16 +75,41 @@ membership.
 A member who is absent still counts as a member — they hold their seat,
 their vote, and their name against a would-be duplicate.
 
+Only the current socket can change a member's presence or membership.
+The registry is keyed by name but removal is socket-aware: removing a
+name's connection succeeds only for the socket that is registered. A
+close from any other socket — one the member has since replaced, or one
+left over from a room that ended — is ignored by `depart`: no registry
+change, no announcement, no Grace entry. A Grace entry is only ever
+created, or honoured on arrival, for a member on the roster.
+
+Each tab carries a **session id** on its connect URL (`session`): random,
+kept in `sessionStorage` per Room id so it survives a reload, and dropped
+on a deliberate leave. The member's session is the one on their current
+socket. It is not authentication — it only tells "this tab again" from
+"someone else with this name". An arrival under a name with a live socket
+**and** a matching session is a **takeover**: the new socket becomes
+current and gets a Snapshot, the old one is closed with reason
+`Superseded`, and the room hears nothing because Presence never lapsed.
+The superseded tab does not reconnect: it stops acting as connected,
+says the room was opened in another tab, and goes Home. A
+different or missing session is refused with `4001`. A Grace-period
+reconnect accepts any session, which becomes the member's.
+
 ## Grace period
 
 The 30 seconds after an unexpected socket close during which a member
-keeps their membership without presence. Announced with
+keeps their membership without presence. The admin gets one too: a
+reload or a network blip holds their seat **and** the admin role, so
+nobody is promoted while they are briefly away. Announced with
 `userDisconnected` on entry and, if it expires, `userLeft` — or
-`roomClosed`, when the member who expired had meanwhile been made admin
-(`transferAdmin` accepts an absent member). Reconnecting
-inside the window restores presence and replays a
-[Snapshot](#snapshot); nothing about the member's membership changed, so
-the room hears `userReconnected` rather than a rejoin.
+`roomClosed` when the member who expired is the admin, whether they
+dropped as admin or were made admin while absent (`transferAdmin`
+accepts an absent member). Reconnecting inside the window restores
+presence and replays a [Snapshot](#snapshot) — for the admin, still
+admin, with the round's votes, lock and reveal state intact; nothing
+about the member's membership changed, so the room hears
+`userReconnected` rather than a rejoin.
 
 Held by `DisconnectManager`, whose timers run through an injectable
 scheduler so expiry is testable by advancing a clock rather than
@@ -72,24 +117,30 @@ sleeping.
 
 ## Departure reason
 
-Why a socket closed, and therefore what the room is told. Derived from
-the close frame **and** room state — an admin's departure closes the room
-whatever reason their client sent, so this is not a pure decode of the
-frame.
+Why a socket closed, and therefore what the room is told. Decoded from
+the close frame, and only for the member's current socket — a close
+from any other socket is stale and changes nothing (see
+[Presence](#presence)). The first matching row applies:
 
-| Reason          | Trigger                        | Effect                             |
-| --------------- | ------------------------------ | ---------------------------------- |
-| `usernameTaken` | close code `4001`              | silent — nothing was registered    |
-| `adminLeft`     | departing member is the admin  | `roomClosed`, room destroyed       |
-| `evicted`       | reason `Removed by admin`      | silent — `evict` already announced |
-| `left`          | reason `User left room`        | `userLeft`, no grace period        |
-| `lost`          | anything else                  | `userDisconnected` → grace period  |
+| Reason          | Trigger                    | Effect                                                         |
+| --------------- | -------------------------- | -------------------------------------------------------------- |
+| (stale)         | not the current socket     | silent — nothing changes                                       |
+| `usernameTaken` | close code `4001`          | silent — nothing was registered                                |
+| `superseded`    | reason `Superseded`        | silent — the takeover already ran                              |
+| `evicted`       | reason `Removed by admin`  | silent — `evict` already announced                             |
+| `left`          | reason `User left room`    | admin: `roomClosed`, room destroyed; others: `userLeft`, no grace period |
+| `lost`          | anything else              | `userDisconnected` → grace period, **admin included**         |
 
-The order matters and is asserted: `adminLeft` is checked before the
-reason strings. The two reason strings and the close codes are the wire
-contract (`CloseReason`, `CloseCode` in `shared/types.ts`) — both the
-frontend and the backend import them rather than repeating literals,
-because a typo would silently reclassify a departure.
+The order matters and is asserted: socket identity first, then the
+reason, and only then the role — the role only decides what a `left`
+(or a Grace expiry) means, never which reason applies, so an admin's
+reload is `lost`, not a room closing. A superseded socket's late close
+is normally stopped by the identity check already; `superseded` only
+makes that intent explicit. The reason strings and the close
+codes are the wire contract (`CloseReason`, `CloseCode` in
+`shared/types.ts`) — both the frontend and the backend import them
+rather than repeating literals, because a typo would silently
+reclassify a departure.
 
 ## Inbound contract
 
@@ -118,7 +169,7 @@ public — it ships in the frontend bundle — so there is nothing to
 withhold and a misbehaving client should be diagnosable.
 
 Validation is hand-written guards, not a schema library: ten message
-types, most with a single field, against a backend that otherwise ships
+types, most with one or two flat fields, against a backend that otherwise ships
 **zero runtime dependencies**. Worth reconsidering if the message set
 outgrows what is comfortable to hand-check, or if a message ever needs
 nested or conditional structure.
@@ -137,6 +188,15 @@ already know, and it lets the client treat the snapshot as complete
 rather than reconciling against local state. Reactions are live-only and
 never appear in a snapshot.
 
+Every snapshot carries the room's **round**: a number that starts at 0
+and goes up by one each time the votes are reset — on a clear, and on a
+deck change that actually changes the deck (a same-deck confirm leaves it
+alone). The reset messages, `votesCleared` and `deckChanged`, carry the
+new round too. A `submitVote` names the round it was cast in, and the
+server drops one from an earlier round: not recorded, not broadcast. A
+vote without a round counts in the current round, so tabs opened before
+rounds existed keep voting.
+
 Builders live in `backend/src/roomSnapshots.ts`. The masking rule is a
 single private `maskVote` in the RoomManager, and there is **no accessor
 for raw votes** — masking cannot be bypassed by a future caller.
@@ -144,10 +204,31 @@ for raw votes** — masking cannot be bypassed by a future caller.
 ## Room state
 
 The client's replica of a room, replaced wholesale by each
-[Snapshot](#snapshot). It is optimistic in exactly two places: the
-member's own vote, and an admin's own clear. The echoes of those two
-actions are acknowledged, not replayed — the vote echo is masked while
-the round is hidden, and the clear was already applied locally.
+[Snapshot](#snapshot). It is optimistic in exactly one place: the
+member's own vote. Its echo is acknowledged, not replayed — the vote
+echo is masked while the round is hidden. An admin's own clear is not
+applied locally: its `votesCleared` echo resets every hand, the admin's
+included, so a refused clear changes nothing.
+
+Room state tracks the current **round** (see [Snapshot](#snapshot)) and
+sends it with every own vote cast or withdrawn. A Snapshot sets it as
+given — a room re-created under the same id starts over at 0. A
+`voteStatus`, `votesCleared` or `deckChanged` only ever moves it forward.
+Only server messages move it, so a refused clear cannot strand the
+replica a round ahead of the room. An `ownVote` reply to a vote the
+admin cast just before their clear arrives before the clear's echo on
+the same socket, so the echo's reset has the last word. A vote cast
+between the clear and its echo carries the old round and is dropped as
+stale; its `ownVote` reply in the new round settles the hand.
+
+The own vote is **confirmed** by the server: every `submitVote` is
+answered with `ownVote { vote, round }`, the vote the room recorded for
+the voter. Room state adopts it (`ownVoteConfirmed`) when its round is
+the replica's current round, and ignores it otherwise — a reply from an
+earlier round describes a hand a reset has since cleared. So once
+messages settle, the voter's own vote is the room's record: a vote
+refused because voting locked is rolled back, and one a reveal built
+before the vote landed had deselected is restored.
 
 _Avoid_: store (the container, not the concept).
 
@@ -174,12 +255,19 @@ and hide, so the audience isn't re-decided case by case.
 
 Room actions handled from authenticated client messages use the **room**
 audience, so every member follows one receive path. The frontend
-explicitly gates the two optimistic actions when their echoes return:
+explicitly gates echoes of its own actions:
 `userVoted` already names its actor, and `votesCleared` carries
 `clearedBy`. A client keeps its own unmasked optimistic vote instead of
-adopting the hidden room payload, and an admin acknowledges its own clear
-without replaying the reset or new-round cue. Clears by another admin
-still apply the reset and play the cue.
+adopting the hidden room payload. Every `votesCleared` resets the round,
+but only a clear by another admin plays the new-round cue.
+
+`ownVote` uses the **sender** audience: it answers every `submitVote`
+— accepted, refused because voting is locked (alongside the `error`
+reply), or dropped as a stale round — and is the authority on the
+voter's own vote (see [Room state](#room-state)). It is not sent to
+spectators, who have no vote, nor to a socket no longer in the room
+(removed, or superseded by the same tab's reconnect), which has no
+recorded vote to confirm.
 
 `toRoomExcept` remains for membership arrivals (`userJoined` and
 `userReconnected`): the arriving member gets an authoritative

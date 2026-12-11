@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ServerMessage } from "@shared/types";
+import { CloseReason, type ServerMessage } from "@shared/types";
 import {
   createRoomConnection,
   type ConnectionStatus,
@@ -65,6 +65,7 @@ describe("createRoomConnection", () => {
   describe("senders", () => {
     it("each named sender emits the correct JSON to the socket", () => {
       const { connection, latest } = setup();
+      latest().emitOpen();
 
       connection.submitVote({ vote: "5" });
       connection.revealVotes();
@@ -89,6 +90,40 @@ describe("createRoomConnection", () => {
         { type: "transferAdmin", data: { newAdmin: "bob" } },
         { type: "removeParticipant", data: { participant: "carol" } },
       ]);
+    });
+
+    it("drops a send while the socket is still connecting, without throwing", () => {
+      const { connection, latest } = setup();
+
+      expect(() => connection.submitVote({ vote: "5" })).not.toThrow();
+      expect(() => connection.revealVotes()).not.toThrow();
+
+      latest().emitOpen();
+      expect(latest().sent).toEqual([]);
+    });
+
+    it("drops a send after the socket closed, without throwing", () => {
+      const { connection, latest, sockets } = setup();
+      latest().emitOpen();
+      latest().emitClose(1006);
+
+      expect(() => connection.submitVote({ vote: "5" })).not.toThrow();
+      expect(() => connection.clearVotes()).not.toThrow();
+
+      expect(sockets[0]!.sent).toEqual([]);
+    });
+
+    it("drops a send while a reconnect socket is still connecting", () => {
+      const { connection, latest, sockets } = setup();
+      latest().emitOpen();
+      latest().emitClose(1006);
+      vi.advanceTimersByTime(1000);
+      expect(sockets).toHaveLength(2);
+
+      expect(() => connection.lockVotes()).not.toThrow();
+
+      latest().emitOpen();
+      expect(sockets.flatMap((s) => s.sent)).toEqual([]);
     });
   });
 
@@ -173,27 +208,68 @@ describe("createRoomConnection", () => {
       expect(statuses).toEqual(["connected"]);
     });
 
-    it("username-taken (4001) surfaces roomClosed and does not reconnect", () => {
+    it("username-taken (4001) surfaces roomClosed, reports disconnected and does not reconnect", () => {
       const { latest, messages, statuses, sockets } = setup();
 
+      latest().emitOpen();
       latest().emitClose(4001, "Username is already taken");
       vi.advanceTimersByTime(60_000);
 
       expect(messages).toEqual([
         { type: "roomClosed", data: { reason: "Username is already taken" } },
       ]);
-      expect(statuses).toEqual([]);
+      expect(statuses).toEqual(["connected", "disconnected"]);
       expect(sockets).toHaveLength(1);
     });
 
-    it("removed-by-admin stays silent and does not reconnect", () => {
+    it("removed-by-admin reports disconnected, adds no message and does not reconnect", () => {
       const { latest, messages, statuses, sockets } = setup();
 
+      latest().emitOpen();
       latest().emitClose(1000, "Removed by admin");
       vi.advanceTimersByTime(60_000);
 
       expect(messages).toEqual([]);
-      expect(statuses).toEqual([]);
+      expect(statuses).toEqual(["connected", "disconnected"]);
+      expect(sockets).toHaveLength(1);
+    });
+  });
+
+  describe("room closed", () => {
+    it("a Room closed close does not reconnect; the roomClosed message already sent the member Home", () => {
+      const { latest, messages, statuses, sockets } = setup();
+
+      latest().emitOpen();
+      latest().emitClose(1000, CloseReason.RoomClosed);
+      vi.advanceTimersByTime(60_000);
+
+      expect(messages).toEqual([]);
+      expect(statuses).toEqual(["connected", "disconnected"]);
+      expect(sockets).toHaveLength(1);
+    });
+  });
+
+  describe("same-tab takeover", () => {
+    it("the reconnect URL keeps the session id", () => {
+      const { latest } = setup(new URL("ws://localhost:3000/?roomId=r&username=u&session=tab-1"));
+
+      latest().emitClose(1006);
+      vi.advanceTimersByTime(1000);
+
+      expect(latest().url.searchParams.get("session")).toBe("tab-1");
+    });
+
+    it("a Superseded close reports disconnected, surfaces roomClosed and does not reconnect", () => {
+      const { latest, messages, statuses, sockets } = setup();
+
+      latest().emitOpen();
+      latest().emitClose(1000, CloseReason.Superseded);
+      vi.advanceTimersByTime(60_000);
+
+      expect(messages).toEqual([
+        { type: "roomClosed", data: { reason: "This room was opened in another tab" } },
+      ]);
+      expect(statuses).toEqual(["connected", "disconnected"]);
       expect(sockets).toHaveLength(1);
     });
   });

@@ -44,11 +44,25 @@ export function parseClientMessage(raw: string): ParseResult {
     case "submitVote": {
       if (!data) return invalid("submitVote requires a data object");
 
-      const vote = data.vote;
-      if (vote === undefined) return valid({ type: "submitVote", data: {} });
-      if (typeof vote !== "string") return invalid("submitVote requires a string vote");
+      // An absent round means "the current round": tabs opened before
+      // rounds existed don't send one, and must keep voting.
+      const round = data.round;
+      if (round !== undefined && !isNonNegativeInteger(round)) {
+        return invalid("submitVote round must be a non-negative integer");
+      }
 
-      return valid({ type: "submitVote", data: { vote } });
+      const vote = data.vote;
+      if (vote !== undefined && typeof vote !== "string") {
+        return invalid("submitVote requires a string vote");
+      }
+
+      return valid({
+        type: "submitVote",
+        data: {
+          ...(vote !== undefined && { vote }),
+          ...(round !== undefined && { round }),
+        },
+      });
     }
 
     case "sendReaction": {
@@ -94,6 +108,10 @@ const invalid = (reason: string): ParseResult => ({ ok: false, reason });
 /** Arrays and null are not message shapes, however `typeof` sees them. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 function isNonEmptyString(value: unknown): value is string {

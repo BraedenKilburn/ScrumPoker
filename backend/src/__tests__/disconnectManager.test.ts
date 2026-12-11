@@ -24,7 +24,7 @@ describe("DisconnectManager", () => {
 
     test("should call onExpiry after grace period", () => {
       const onExpiry = mock(() => {});
-      disconnectManager.markDisconnected("room1", "user1", onExpiry, 50);
+      disconnectManager.markDisconnected("room1", "user1", onExpiry, { gracePeriodMs: 50 });
 
       advance(49);
       expect(onExpiry).not.toHaveBeenCalled();
@@ -35,7 +35,7 @@ describe("DisconnectManager", () => {
 
     test("should remove user from disconnected after expiry", () => {
       const onExpiry = mock(() => {});
-      disconnectManager.markDisconnected("room1", "user1", onExpiry, 50);
+      disconnectManager.markDisconnected("room1", "user1", onExpiry, { gracePeriodMs: 50 });
 
       advance(50);
       expect(disconnectManager.isDisconnected("room1", "user1")).toBe(false);
@@ -54,7 +54,7 @@ describe("DisconnectManager", () => {
 
     test("should not call onExpiry after cancel", () => {
       const onExpiry = mock(() => {});
-      disconnectManager.markDisconnected("room1", "user1", onExpiry, 50);
+      disconnectManager.markDisconnected("room1", "user1", onExpiry, { gracePeriodMs: 50 });
 
       disconnectManager.cancelDisconnect("room1", "user1");
       advance(100);
@@ -110,7 +110,7 @@ describe("DisconnectManager", () => {
 
     test("should not call onExpiry after clearing", () => {
       const onExpiry = mock(() => {});
-      disconnectManager.markDisconnected("room1", "user1", onExpiry, 50);
+      disconnectManager.markDisconnected("room1", "user1", onExpiry, { gracePeriodMs: 50 });
 
       disconnectManager.clearRoom("room1");
       advance(100);
@@ -139,8 +139,8 @@ describe("DisconnectManager", () => {
     test("counts members inside their grace period across rooms", () => {
       expect(disconnectManager.absentCount()).toBe(0);
 
-      disconnectManager.markDisconnected("room1", "user1", () => {}, 50);
-      disconnectManager.markDisconnected("room2", "user2", () => {}, 100);
+      disconnectManager.markDisconnected("room1", "user1", () => {}, { gracePeriodMs: 50 });
+      disconnectManager.markDisconnected("room2", "user2", () => {}, { gracePeriodMs: 100 });
       expect(disconnectManager.absentCount()).toBe(2);
 
       disconnectManager.cancelDisconnect("room2", "user2");

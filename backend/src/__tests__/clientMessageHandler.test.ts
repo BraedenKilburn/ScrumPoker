@@ -83,7 +83,25 @@ describe("clientMessageHandler", () => {
           roomId: "room1",
           msg: { type: "userVoted", data: { username: "voter", vote: "?" } },
         },
+        {
+          to: "reply",
+          ws: voter,
+          msg: { type: "ownVote", data: { vote: "5", round: 0 } },
+        },
       ]);
+    });
+
+    test("an accepted withdrawal is confirmed to the voter alone", () => {
+      const { calls, send, voter } = setup();
+
+      send(voter, { type: "submitVote", data: { vote: "5" } });
+      send(voter, { type: "submitVote", data: {} });
+
+      expect(calls.at(-1)).toEqual({
+        to: "reply",
+        ws: voter,
+        msg: { type: "ownVote", data: { vote: null, round: 0 } },
+      });
     });
 
     test("broadcasts the real vote to the whole room once votes are revealed", () => {
@@ -92,7 +110,7 @@ describe("clientMessageHandler", () => {
       send(admin, { type: "revealVotes" });
       send(voter, { type: "submitVote", data: { vote: "8" } });
 
-      expect(calls.at(-1)).toEqual({
+      expect(calls.at(-2)).toEqual({
         to: "room",
         roomId: "room1",
         msg: { type: "userVoted", data: { username: "voter", vote: "8" } },
@@ -109,6 +127,11 @@ describe("clientMessageHandler", () => {
           to: "reply",
           ws: voter,
           msg: { type: "error", data: { message: "Invalid vote value" } },
+        },
+        {
+          to: "reply",
+          ws: voter,
+          msg: { type: "ownVote", data: { vote: null, round: 0 } },
         },
       ]);
     });
@@ -127,17 +150,77 @@ describe("clientMessageHandler", () => {
       ]);
     });
 
-    test("rejects votes while the room is locked", () => {
-      const { calls, send, admin, voter } = setup();
+    test("a vote cast in an earlier round is dropped and only answered with ownVote", () => {
+      const { roomManager, calls, send, admin, voter } = setup();
 
-      send(admin, { type: "lockVotes" });
+      send(admin, { type: "clearVotes" });
+      const callsBefore = calls.length;
+      send(voter, { type: "submitVote", data: { vote: "5", round: 0 } });
+
+      expect(roomManager.voteSnapshot("room1", "voter").get("voter")).toBeNull();
+      expect(calls.slice(callsBefore)).toEqual([
+        {
+          to: "reply",
+          ws: voter,
+          msg: { type: "ownVote", data: { vote: null, round: 1 } },
+        },
+      ]);
+    });
+
+    test("a vote cast in the current round is recorded and broadcast", () => {
+      const { roomManager, calls, send, admin, voter } = setup();
+
+      send(admin, { type: "clearVotes" });
+      send(voter, { type: "submitVote", data: { vote: "5", round: 1 } });
+
+      expect(roomManager.voteSnapshot("room1", "voter").get("voter")).toBe("5");
+      expect(calls.at(-2)).toEqual({
+        to: "room",
+        roomId: "room1",
+        msg: { type: "userVoted", data: { username: "voter", vote: "?" } },
+      });
+    });
+
+    test("a vote without a round counts in the current round", () => {
+      const { roomManager, calls, send, admin, voter } = setup();
+
+      send(admin, { type: "clearVotes" });
       send(voter, { type: "submitVote", data: { vote: "5" } });
 
-      expect(calls.at(-1)).toEqual({
-        to: "reply",
-        ws: voter,
-        msg: { type: "error", data: { message: "Votes are locked" } },
-      });
+      expect(roomManager.voteSnapshot("room1", "voter").get("voter")).toBe("5");
+      expect(calls.at(-2)).toMatchObject({ to: "room", msg: { type: "userVoted" } });
+    });
+
+    test("a stale-round retraction does not clear the current round's vote", () => {
+      const { roomManager, send, admin, voter } = setup();
+
+      send(admin, { type: "clearVotes" });
+      send(voter, { type: "submitVote", data: { vote: "5", round: 1 } });
+      send(voter, { type: "submitVote", data: { round: 0 } });
+
+      expect(roomManager.voteSnapshot("room1", "voter").get("voter")).toBe("5");
+    });
+
+    test("a vote while locked is refused with an error and answered with the recorded vote", () => {
+      const { calls, send, admin, voter } = setup();
+
+      send(voter, { type: "submitVote", data: { vote: "3" } });
+      send(admin, { type: "lockVotes" });
+      const callsBefore = calls.length;
+      send(voter, { type: "submitVote", data: { vote: "5" } });
+
+      expect(calls.slice(callsBefore)).toEqual([
+        {
+          to: "reply",
+          ws: voter,
+          msg: { type: "error", data: { message: "Votes are locked" } },
+        },
+        {
+          to: "reply",
+          ws: voter,
+          msg: { type: "ownVote", data: { vote: "3", round: 0 } },
+        },
+      ]);
     });
   });
 
@@ -158,7 +241,7 @@ describe("clientMessageHandler", () => {
           stream: expect.any(String),
           sequence: expect.any(Number),
         }),
-        data: { revealed: true, votes: { admin: null, voter: "5" } },
+        data: { revealed: true, votes: { admin: null, voter: "5" }, round: 0 },
       });
       expect(payloadFor(call, "voter")).toEqual({
         type: "voteStatus",
@@ -167,7 +250,19 @@ describe("clientMessageHandler", () => {
           stream: expect.any(String),
           sequence: expect.any(Number),
         }),
-        data: { revealed: true, votes: { admin: null, voter: "5" } },
+        data: { revealed: true, votes: { admin: null, voter: "5" }, round: 0 },
+      });
+    });
+
+    test("the vote status carries the room's round", () => {
+      const { calls, send, admin } = setup();
+
+      send(admin, { type: "clearVotes" });
+      send(admin, { type: "revealVotes" });
+
+      expect(payloadFor(calls.at(-1), "voter")).toMatchObject({
+        type: "voteStatus",
+        data: { round: 1 },
       });
     });
 
@@ -190,7 +285,7 @@ describe("clientMessageHandler", () => {
           stream: expect.any(String),
           sequence: expect.any(Number),
         }),
-        data: { revealed: false, votes: { admin: "?", voter: "5" } },
+        data: { revealed: false, votes: { admin: "?", voter: "5" }, round: 0 },
       });
       expect(payloadFor(call, "admin")).toEqual({
         type: "voteStatus",
@@ -199,7 +294,7 @@ describe("clientMessageHandler", () => {
           stream: expect.any(String),
           sequence: expect.any(Number),
         }),
-        data: { revealed: false, votes: { admin: "8", voter: "?" } },
+        data: { revealed: false, votes: { admin: "8", voter: "?" }, round: 0 },
       });
     });
 
@@ -232,7 +327,7 @@ describe("clientMessageHandler", () => {
           stream: expect.any(String),
           sequence: expect.any(Number),
         }),
-        data: { revealed: false, votes: { admin: "?", voter: "?" } },
+        data: { revealed: false, votes: { admin: "?", voter: "?" }, round: 0 },
       });
     });
 
@@ -268,7 +363,7 @@ describe("clientMessageHandler", () => {
         msg: {
           type: "votesCleared",
           event: expect.objectContaining({ actor: "admin" }),
-          data: { clearedBy: "admin" },
+          data: { clearedBy: "admin", round: 1 },
         },
       });
     });
@@ -349,7 +444,7 @@ describe("clientMessageHandler", () => {
         msg: {
           type: "deckChanged",
           event: expect.objectContaining({ actor: "admin" }),
-          data: { deck: "tshirt" },
+          data: { deck: "tshirt", round: 1 },
         },
       });
     });

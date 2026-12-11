@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { useScrollFades } from "@/composables/useScrollFades";
-import { getAvatarColor, getInitials, paletteVar } from "@/modules/avatarColor";
+import MemberAvatar from "@/components/MemberAvatar.vue";
 import type { RoomMember, SpectatorMember } from "@/modules/roomState";
 import ChevronDownIcon from "@primeicons/vue/chevron-down";
 import EyeIcon from "@primeicons/vue/eye";
@@ -66,9 +66,7 @@ const spectatorsOpen = computed(() => spectatorsExpanded.value || !spectatorOver
         <TransitionGroup tag="ul" name="vp-list">
           <li v-for="m in sortedMembers" :key="m.name" :class="{ ready: m.point != null }">
             <span class="dot" :class="{ ready: m.point != null }" />
-            <span class="avatar" :style="{ background: paletteVar[getAvatarColor(m.name)] }">
-              {{ getInitials(m.name) }}
-            </span>
+            <MemberAvatar class="avatar" :name="m.name" :avatar="m.avatar" />
             <span class="name">{{ m.isCurrentUser ? "You" : m.name }}</span>
             <span class="status-slot">
               <Transition name="vp-status" mode="out-in">
@@ -101,9 +99,7 @@ const spectatorsOpen = computed(() => spectatorsExpanded.value || !spectatorOver
           >
             <ul ref="spectatorListEl" class="spectator-list" @scroll.passive="updateWatcherFades">
               <li v-for="s in spectators" :key="s.name">
-                <span class="avatar" :style="{ background: paletteVar[getAvatarColor(s.name)] }">
-                  {{ getInitials(s.name) }}
-                </span>
+                <MemberAvatar class="avatar" :name="s.name" :avatar="s.avatar" />
                 <span class="spectator-name">{{ s.isCurrentUser ? "You" : s.name }}</span>
               </li>
             </ul>
@@ -120,14 +116,13 @@ const spectatorsOpen = computed(() => spectatorsExpanded.value || !spectatorOver
         <Transition name="toggle-face" mode="out-in">
           <span v-if="!spectatorsExpanded" key="peek" class="face peek">
             <span class="stack" aria-hidden="true">
-              <span
+              <MemberAvatar
                 v-for="s in previewSpectators"
                 :key="s.name"
                 class="avatar"
-                :style="{ background: paletteVar[getAvatarColor(s.name)] }"
-              >
-                {{ getInitials(s.name) }}
-              </span>
+                :name="s.name"
+                :avatar="s.avatar"
+              />
             </span>
             <span class="more">+{{ spectatorOverflow }} more</span>
           </span>

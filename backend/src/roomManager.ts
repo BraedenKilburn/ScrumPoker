@@ -1,5 +1,6 @@
 import {
   defaultDeckId,
+  type AvatarEmoji,
   isVoteForDeck,
   type DeckId,
   type ParticipantRole,
@@ -13,14 +14,28 @@ export type Room = {
   // without filtering.
   spectators: Set<string>;
   votes: Map<string, Vote>;
+  /** Emoji avatars, keyed by member; a member absent here shows initials. */
+  avatars: Map<string, AvatarEmoji>;
   revealed: boolean;
   locked: boolean;
   admin: string;
   deck: DeckId;
+  /**
+   * Which round of voting the room is in. Starts at 0 and goes up by one
+   * each time the votes are reset (clear, or a deck change that changes
+   * the deck), so a vote can say which round it was cast in.
+   */
+  round: number;
 };
 
 export interface RoomManager {
-  joinRoom(roomId: string, username: string, deck?: DeckId, role?: ParticipantRole): Room;
+  joinRoom(
+    roomId: string,
+    username: string,
+    deck?: DeckId,
+    role?: ParticipantRole,
+    avatar?: AvatarEmoji,
+  ): Room;
   transferAdmin(roomId: string, currentAdmin: string, newAdmin: string): void;
   isAdmin(roomId: string, username: string): boolean;
   getAdmin(roomId: string): string | null;
@@ -46,8 +61,14 @@ export interface RoomManager {
   isUserInRoom(roomId: string, username: string): boolean;
   roomExists(roomId: string): boolean;
   getRoomDeck(roomId: string): DeckId;
+  /** The room's current round; see {@link Room.round}. */
+  getRoomRound(roomId: string): number;
   setDeck(roomId: string, username: string, deck: DeckId): boolean;
   getRoomSpectators(roomId: string): string[];
+  /** Emoji avatars by member, for snapshots. */
+  getRoomAvatars(roomId: string): Record<string, AvatarEmoji>;
+  /** One member's emoji avatar, or undefined when they show initials. */
+  getAvatar(roomId: string, username: string): AvatarEmoji | undefined;
   isSpectator(roomId: string, username: string): boolean;
   /** How many rooms exist right now. */
   roomCount(): number;
@@ -61,16 +82,24 @@ export class InMemoryRoomManager implements RoomManager {
   // The deck argument is only honored when the room doesn't exist yet
   // (rooms are created implicitly by the first join); joiners inherit
   // the room's deck.
-  joinRoom(roomId: string, username: string, deck?: DeckId, role?: ParticipantRole) {
+  joinRoom(
+    roomId: string,
+    username: string,
+    deck?: DeckId,
+    role?: ParticipantRole,
+    avatar?: AvatarEmoji,
+  ) {
     if (!this.rooms.has(roomId)) {
       const room: Room = {
         users: new Set(),
         spectators: new Set(),
         votes: new Map(),
+        avatars: new Map(),
         revealed: false,
         locked: false,
         admin: username,
         deck: deck ?? defaultDeckId,
+        round: 0,
       };
       this.rooms.set(roomId, room);
     }
@@ -81,6 +110,7 @@ export class InMemoryRoomManager implements RoomManager {
     room.users.add(username);
     if (role === "spectator") room.spectators.add(username);
     else room.votes.set(username, null);
+    if (avatar) room.avatars.set(username, avatar);
     return room;
   }
 
@@ -119,6 +149,7 @@ export class InMemoryRoomManager implements RoomManager {
     room.users.delete(username);
     room.spectators.delete(username);
     room.votes.delete(username);
+    room.avatars.delete(username);
 
     const destroyed = room.admin === username;
     if (destroyed) this.rooms.delete(roomId);
@@ -151,6 +182,7 @@ export class InMemoryRoomManager implements RoomManager {
 
     room.votes.forEach((_, username) => room.votes.set(username, null));
     room.locked = false;
+    room.round += 1;
   }
 
   getRoomUsers(roomId: string) {
@@ -221,6 +253,7 @@ export class InMemoryRoomManager implements RoomManager {
     room.users.delete(participantToRemove);
     room.spectators.delete(participantToRemove);
     room.votes.delete(participantToRemove);
+    room.avatars.delete(participantToRemove);
   }
 
   isUserInRoom(roomId: string, username: string): boolean {
@@ -238,9 +271,24 @@ export class InMemoryRoomManager implements RoomManager {
     return room.deck;
   }
 
+  getRoomRound(roomId: string): number {
+    const room = this.rooms.get(roomId);
+    if (!room) throw new Error("Room does not exist");
+    return room.round;
+  }
+
   getRoomSpectators(roomId: string): string[] {
     const room = this.rooms.get(roomId);
     return room ? Array.from(room.spectators) : [];
+  }
+
+  getRoomAvatars(roomId: string): Record<string, AvatarEmoji> {
+    const room = this.rooms.get(roomId);
+    return room ? Object.fromEntries(room.avatars) : {};
+  }
+
+  getAvatar(roomId: string, username: string): AvatarEmoji | undefined {
+    return this.rooms.get(roomId)?.avatars.get(username);
   }
 
   isSpectator(roomId: string, username: string): boolean {
@@ -270,6 +318,7 @@ export class InMemoryRoomManager implements RoomManager {
     room.votes.forEach((_, username) => room.votes.set(username, null));
     room.revealed = false;
     room.locked = false;
+    room.round += 1;
     return true;
   }
 }

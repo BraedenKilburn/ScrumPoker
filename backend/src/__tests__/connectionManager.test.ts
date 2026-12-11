@@ -56,6 +56,16 @@ describe("ConnectionManager", () => {
     });
   });
 
+  describe("sessionOf", () => {
+    test("is the live socket's session id, and undefined once nobody is connected", () => {
+      const ws = Object.assign(new MockWebSocket(), { data: { session: "tab-1" } });
+      connectionManager.registerConnection("room1", "user1", ws as any);
+
+      expect(connectionManager.sessionOf("room1", "user1")).toBe("tab-1");
+      expect(connectionManager.sessionOf("room1", "user2")).toBeUndefined();
+    });
+  });
+
   describe("removeConnection", () => {
     beforeEach(() => {
       connectionManager.registerConnection("room1", "user1", mockWs1 as any);
@@ -64,7 +74,7 @@ describe("ConnectionManager", () => {
     });
 
     test("should remove an existing connection", () => {
-      const result = connectionManager.removeConnection("room1", "user1");
+      const result = connectionManager.removeConnection("room1", "user1", mockWs1 as any);
 
       expect(result).toBe(true);
       expect(connectionManager.isConnected("room1", "user1")).toBe(false);
@@ -72,19 +82,26 @@ describe("ConnectionManager", () => {
     });
 
     test("should return false when removing non-existent connection", () => {
-      const result = connectionManager.removeConnection("room1", "nonexistent");
+      const result = connectionManager.removeConnection("room1", "nonexistent", mockWs1 as any);
 
       expect(result).toBe(false);
     });
 
     test("should return false when removing from non-existent room", () => {
-      const result = connectionManager.removeConnection("nonexistent", "user1");
+      const result = connectionManager.removeConnection("nonexistent", "user1", mockWs1 as any);
 
       expect(result).toBe(false);
     });
 
+    test("removing a name with a socket other than the registered one is a no-op", () => {
+      const result = connectionManager.removeConnection("room1", "user1", mockWs2 as any);
+
+      expect(result).toBe(false);
+      expect(connectionManager.getConnection("room1", "user1")).toBe(mockWs1 as any);
+    });
+
     test("should clean up empty rooms", () => {
-      connectionManager.removeConnection("room2", "user3");
+      connectionManager.removeConnection("room2", "user3", mockWs1 as any);
 
       expect(connectionManager.getConnection("room2", "user3")).toBeUndefined();
       expect(connectionManager.isConnected("room2", "user3")).toBe(false);
@@ -138,6 +155,27 @@ describe("ConnectionManager", () => {
     });
   });
 
+  describe("closeRoom", () => {
+    test("closes every socket in the room with the reason and drops the room's entry", () => {
+      connectionManager.registerConnection("room1", "user1", mockWs1 as any);
+      connectionManager.registerConnection("room1", "user2", mockWs2 as any);
+      const other = new MockWebSocket();
+      connectionManager.registerConnection("room2", "user3", other as any);
+
+      connectionManager.closeRoom("room1", "Room closed");
+
+      expect([mockWs1.closeCode, mockWs1.closeReason]).toEqual([1000, "Room closed"]);
+      expect([mockWs2.closeCode, mockWs2.closeReason]).toEqual([1000, "Room closed"]);
+      expect(connectionManager.forRoom("room1")).toEqual([]);
+      expect(other.closed).toBe(false);
+      expect(connectionManager.isConnected("room2", "user3")).toBe(true);
+    });
+
+    test("is a no-op for an unknown room", () => {
+      expect(() => connectionManager.closeRoom("nonexistent", "Room closed")).not.toThrow();
+    });
+  });
+
   describe("forRoom", () => {
     test("should return every live connection in the room as pairs", () => {
       connectionManager.registerConnection("room1", "user1", mockWs1 as any);
@@ -159,7 +197,8 @@ describe("ConnectionManager", () => {
       connectionManager.registerConnection("room1", "user2", mockWs2 as any);
 
       const members = connectionManager.forRoom("room1");
-      for (const [username] of members) connectionManager.removeConnection("room1", username);
+      for (const [username, ws] of members)
+        connectionManager.removeConnection("room1", username, ws);
 
       expect(members).toHaveLength(2);
       expect(connectionManager.forRoom("room1")).toEqual([]);
@@ -192,7 +231,7 @@ describe("ConnectionManager", () => {
       connectionManager.registerConnection("room2", "user2", mockWs2 as any);
       expect(connectionManager.connectionCount()).toBe(2);
 
-      connectionManager.removeConnection("room1", "user1");
+      connectionManager.removeConnection("room1", "user1", mockWs1 as any);
       expect(connectionManager.connectionCount()).toBe(1);
     });
 

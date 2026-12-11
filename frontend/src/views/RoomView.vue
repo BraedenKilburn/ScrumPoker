@@ -5,6 +5,7 @@ import VDialog from "primevue/dialog";
 import { onBeforeRouteLeave } from "vue-router";
 import type { DeckId, ParticipantRole } from "@shared/types";
 import spadeUrl from "@/assets/spade.svg";
+import AvatarChooser from "@/components/AvatarChooser.vue";
 import ParticipantCard from "@/components/ParticipantCard.vue";
 import RoleToggle from "@/components/RoleToggle.vue";
 import VotingProgress from "@/components/VotingProgress.vue";
@@ -33,6 +34,7 @@ import UsersIcon from "@primeicons/vue/users";
 const props = defineProps<{ id: string }>();
 const {
   adminSheetOpen,
+  avatarModel,
   canReact,
   changeDeck,
   connectionStatus,
@@ -41,6 +43,7 @@ const {
   deckLabel,
   hasVotes,
   isAdmin,
+  isConnected,
   isMissingUsername,
   isSpectator,
   isVoter,
@@ -169,7 +172,7 @@ onBeforeRouteLeave(() => {
           <button
             v-if="!votesVisible"
             class="cta reveal"
-            :disabled="!hasVotes"
+            :disabled="!hasVotes || !isConnected"
             @click="toggleVoteVisibility"
           >
             <EyeIcon class="pi" />
@@ -177,20 +180,24 @@ onBeforeRouteLeave(() => {
             <span class="label-short">Reveal</span>
             <span class="muted">{{ votedCount }}/{{ totalCount }}</span>
           </button>
-          <button v-else class="cta new-round" @click="startNewRound">
+          <button v-else class="cta new-round" :disabled="!isConnected" @click="startNewRound">
             <RefreshIcon class="pi" />
             New Round
           </button>
           <button
             class="secondary lock-toggle"
             :class="{ on: votesLocked }"
-            :disabled="!hasVotes"
+            :disabled="!hasVotes || !isConnected"
             @click="toggleVoteLock"
           >
             <component :is="votesLocked ? LockIcon : UnlockIcon" class="pi" />
             {{ votesLocked ? "Locked" : "Lock" }}
           </button>
-          <button class="secondary danger" :disabled="!hasVotes" @click="clearAllVotes">
+          <button
+            class="secondary danger"
+            :disabled="!hasVotes || !isConnected"
+            @click="clearAllVotes"
+          >
             <TrashIcon class="pi" />
             <span class="label-full">Clear all</span>
             <span class="label-short">Clear</span>
@@ -219,13 +226,14 @@ onBeforeRouteLeave(() => {
               v-for="m in members"
               :key="m.name"
               :name="m.name"
+              :avatar="m.avatar"
               :point="m.point"
               :band="deckTone(m.point, points)"
               :is-admin="m.isAdmin"
               :is-current-user="m.isCurrentUser"
               :revealed="votesVisible"
-              :can-manage-admin="isAdmin && !m.isCurrentUser && !m.isAdmin"
-              :can-remove="isAdmin && !m.isCurrentUser"
+              :can-manage-admin="isAdmin && isConnected && !m.isCurrentUser && !m.isAdmin"
+              :can-remove="isAdmin && isConnected && !m.isCurrentUser"
               @transfer-admin="makeAdmin(m.name)"
               @remove="handleRemoveParticipant(m.name)"
             />
@@ -237,10 +245,11 @@ onBeforeRouteLeave(() => {
               v-for="s in spectatorMembers"
               :key="s.name"
               :name="s.name"
+              :avatar="s.avatar"
               :is-admin="s.isAdmin"
               :is-current-user="s.isCurrentUser"
-              :can-manage-admin="isAdmin && !s.isCurrentUser && !s.isAdmin"
-              :can-remove="isAdmin && !s.isCurrentUser"
+              :can-manage-admin="isAdmin && isConnected && !s.isCurrentUser && !s.isAdmin"
+              :can-remove="isAdmin && isConnected && !s.isCurrentUser"
               @transfer-admin="makeAdmin(s.name)"
               @remove="handleRemoveParticipant(s.name)"
             />
@@ -291,7 +300,7 @@ onBeforeRouteLeave(() => {
         <HandStrip
           :points="points"
           :current="pointEstimate"
-          :disabled="votesLocked"
+          :disabled="votesLocked || !isConnected"
           @vote="vote"
           @clear="clearMyVote"
         />
@@ -302,6 +311,7 @@ onBeforeRouteLeave(() => {
       v-model:visible="settingsOpen"
       :is-admin="isAdmin"
       :current-deck="deck"
+      :deck-change-disabled="!isConnected"
       :sound-enabled="soundCuesEnabled"
       :notifications-enabled="notificationsEnabled"
       :notifications-unavailable="notificationsUnavailable"
@@ -317,6 +327,7 @@ onBeforeRouteLeave(() => {
       v-model:visible="adminSheetOpen"
       :members="members"
       :spectators="spectatorMembers"
+      :disabled="!isConnected"
       @transfer-admin="makeAdmin"
       @remove-participant="handleRemoveParticipant"
     />
@@ -334,13 +345,16 @@ onBeforeRouteLeave(() => {
       <form class="join-form" @submit.prevent="join">
         <div class="join-field">
           <label class="join-label" for="username">Your name</label>
-          <InputText
-            id="username"
-            v-model="usernameModel"
-            autocomplete="off"
-            autofocus
-            placeholder="e.g. Braeden"
-          />
+          <div class="join-identity">
+            <AvatarChooser v-model="avatarModel" :name="usernameModel" inline />
+            <InputText
+              id="username"
+              v-model="usernameModel"
+              autocomplete="off"
+              autofocus
+              placeholder="e.g. Braeden"
+            />
+          </div>
         </div>
         <div class="join-field">
           <span class="join-label">Join as</span>
@@ -1199,6 +1213,16 @@ main {
   & :deep(.p-inputtext) {
     width: 100%;
   }
+}
+
+/* The picker opens inline as a third, full-width row of this grid. */
+.join-identity {
+  --avatar-size: 2.75rem;
+
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.7rem;
 }
 
 .join-label {

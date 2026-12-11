@@ -12,6 +12,8 @@ const props = defineProps<{
   visible: boolean;
   isAdmin: boolean;
   currentDeck: DeckId;
+  /** True while the room isn't connected: a deck change would go nowhere. */
+  deckChangeDisabled?: boolean;
   soundEnabled: boolean;
   notificationsEnabled: boolean;
   notificationsUnavailable: boolean;
@@ -46,7 +48,7 @@ watch(
 );
 
 function updateDeck() {
-  if (props.isAdmin && selectedDeck.value !== props.currentDeck) {
+  if (props.isAdmin && !props.deckChangeDisabled && selectedDeck.value !== props.currentDeck) {
     emit("changeDeck", selectedDeck.value);
   }
 }
@@ -141,7 +143,11 @@ function updateDeck() {
         </div>
       </fieldset>
       <p class="reset-hint">Changing the deck resets all votes.</p>
-      <button class="update-deck" type="submit" :disabled="selectedDeck === currentDeck">
+      <button
+        class="update-deck"
+        type="submit"
+        :disabled="selectedDeck === currentDeck || deckChangeDisabled"
+      >
         Update deck
       </button>
     </form>

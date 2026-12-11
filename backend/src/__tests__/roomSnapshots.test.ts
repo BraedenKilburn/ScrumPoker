@@ -5,7 +5,7 @@ import { joinRoomSuccessMessage, voteStatusMessage } from "../roomSnapshots";
 function room() {
   const roomManager = new InMemoryRoomManager();
   roomManager.joinRoom("room1", "admin", "tshirt");
-  roomManager.joinRoom("room1", "voter");
+  roomManager.joinRoom("room1", "voter", undefined, undefined, "🦊");
   roomManager.joinRoom("room1", "watcher", undefined, "spectator");
   return roomManager;
 }
@@ -22,12 +22,22 @@ describe("joinRoomSuccessMessage", () => {
       data: {
         participants: { admin: "?", voter: "M" },
         spectators: ["watcher"],
+        avatars: { voter: "🦊" },
         admin: "admin",
         locked: true,
         revealed: false,
         deck: "tshirt",
+        round: 0,
       },
     });
+  });
+
+  test("carries the room's current round", () => {
+    const roomManager = room();
+    roomManager.clearVotes("room1", "admin");
+    roomManager.setDeck("room1", "admin", "fibonacci");
+
+    expect(joinRoomSuccessMessage("room1", roomManager, "voter").data.round).toBe(2);
   });
 
   test("a joining spectator sees no one's estimate", () => {
@@ -60,11 +70,11 @@ describe("voteStatusMessage", () => {
 
     expect(voteStatusMessage("room1", roomManager, "admin")).toEqual({
       type: "voteStatus",
-      data: { revealed: false, votes: { admin: "L", voter: "?" } },
+      data: { revealed: false, votes: { admin: "L", voter: "?" }, round: 0 },
     });
     expect(voteStatusMessage("room1", roomManager, "voter")).toEqual({
       type: "voteStatus",
-      data: { revealed: false, votes: { admin: "?", voter: "M" } },
+      data: { revealed: false, votes: { admin: "?", voter: "M" }, round: 0 },
     });
   });
 
@@ -76,7 +86,7 @@ describe("voteStatusMessage", () => {
 
     expect(voteStatusMessage("room1", roomManager, "watcher")).toEqual({
       type: "voteStatus",
-      data: { revealed: true, votes: { admin: "L", voter: "M" } },
+      data: { revealed: true, votes: { admin: "L", voter: "M" }, round: 0 },
     });
   });
 });
