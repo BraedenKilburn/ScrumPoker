@@ -276,6 +276,28 @@ describe("InMemoryRoomManager", () => {
     });
   });
 
+  describe("avatars", () => {
+    test("a member who picked an emoji wears it; one who didn't shows initials", () => {
+      roomManager.joinRoom("room1", "admin", undefined, undefined, "🐙");
+      roomManager.joinRoom("room1", "plain");
+
+      expect(roomManager.getAvatar("room1", "admin")).toBe("🐙");
+      expect(roomManager.getAvatar("room1", "plain")).toBeUndefined();
+      expect(roomManager.getRoomAvatars("room1")).toEqual({ admin: "🐙" });
+    });
+
+    test("leaving or being removed drops the avatar with the seat", () => {
+      roomManager.joinRoom("room1", "admin");
+      roomManager.joinRoom("room1", "leaver", undefined, undefined, "🚀");
+      roomManager.joinRoom("room1", "removed", undefined, "spectator", "🌵");
+
+      roomManager.leaveRoom("room1", "leaver");
+      roomManager.removeParticipant("room1", "admin", "removed");
+
+      expect(roomManager.getRoomAvatars("room1")).toEqual({});
+    });
+  });
+
   describe("removeParticipant", () => {
     const roomId = "room1";
     const admin = "admin";

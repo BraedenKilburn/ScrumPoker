@@ -5,7 +5,7 @@ import { joinRoomSuccessMessage, voteStatusMessage } from "../roomSnapshots";
 function room() {
   const roomManager = new InMemoryRoomManager();
   roomManager.joinRoom("room1", "admin", "tshirt");
-  roomManager.joinRoom("room1", "voter");
+  roomManager.joinRoom("room1", "voter", undefined, undefined, "🦊");
   roomManager.joinRoom("room1", "watcher", undefined, "spectator");
   return roomManager;
 }
@@ -22,6 +22,7 @@ describe("joinRoomSuccessMessage", () => {
       data: {
         participants: { admin: "?", voter: "M" },
         spectators: ["watcher"],
+        avatars: { voter: "🦊" },
         admin: "admin",
         locked: true,
         revealed: false,

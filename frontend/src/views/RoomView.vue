@@ -5,6 +5,7 @@ import VDialog from "primevue/dialog";
 import { onBeforeRouteLeave } from "vue-router";
 import type { DeckId, ParticipantRole } from "@shared/types";
 import spadeUrl from "@/assets/spade.svg";
+import AvatarChooser from "@/components/AvatarChooser.vue";
 import ParticipantCard from "@/components/ParticipantCard.vue";
 import RoleToggle from "@/components/RoleToggle.vue";
 import VotingProgress from "@/components/VotingProgress.vue";
@@ -33,6 +34,7 @@ import UsersIcon from "@primeicons/vue/users";
 const props = defineProps<{ id: string }>();
 const {
   adminSheetOpen,
+  avatarModel,
   canReact,
   changeDeck,
   connectionStatus,
@@ -224,6 +226,7 @@ onBeforeRouteLeave(() => {
               v-for="m in members"
               :key="m.name"
               :name="m.name"
+              :avatar="m.avatar"
               :point="m.point"
               :band="deckTone(m.point, points)"
               :is-admin="m.isAdmin"
@@ -242,6 +245,7 @@ onBeforeRouteLeave(() => {
               v-for="s in spectatorMembers"
               :key="s.name"
               :name="s.name"
+              :avatar="s.avatar"
               :is-admin="s.isAdmin"
               :is-current-user="s.isCurrentUser"
               :can-manage-admin="isAdmin && isConnected && !s.isCurrentUser && !s.isAdmin"
@@ -341,13 +345,16 @@ onBeforeRouteLeave(() => {
       <form class="join-form" @submit.prevent="join">
         <div class="join-field">
           <label class="join-label" for="username">Your name</label>
-          <InputText
-            id="username"
-            v-model="usernameModel"
-            autocomplete="off"
-            autofocus
-            placeholder="e.g. Braeden"
-          />
+          <div class="join-identity">
+            <AvatarChooser v-model="avatarModel" :name="usernameModel" inline />
+            <InputText
+              id="username"
+              v-model="usernameModel"
+              autocomplete="off"
+              autofocus
+              placeholder="e.g. Braeden"
+            />
+          </div>
         </div>
         <div class="join-field">
           <span class="join-label">Join as</span>
@@ -1206,6 +1213,16 @@ main {
   & :deep(.p-inputtext) {
     width: 100%;
   }
+}
+
+/* The picker opens inline as a third, full-width row of this grid. */
+.join-identity {
+  --avatar-size: 2.75rem;
+
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.7rem;
 }
 
 .join-label {

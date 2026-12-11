@@ -90,6 +90,44 @@ export function isReactionEmoji(value: unknown): value is ReactionEmoji {
 }
 
 /**
+ * Year-round suggestions for the avatar picker. Members may wear any single
+ * emoji (see `isAvatarEmoji`); these, plus whatever is in season
+ * (`./seasonalAvatars`), are just the ones a click away.
+ */
+export const avatarEmojis = [
+  "🦊",
+  "🐼",
+  "🐸",
+  "🐙",
+  "🦉",
+  "🦄",
+  "🐝",
+  "🐧",
+  "🐳",
+  "🦖",
+  "🍄",
+  "🔥",
+  "🚀",
+  "🎲",
+  "🍕",
+] as const;
+/** A single emoji a member wears on their seat instead of their initials. */
+export type AvatarEmoji = string;
+
+/**
+ * Generous cap on an emoji's length: the longest standard sequences
+ * (a couple with two skin tones) are under 20 UTF-16 code units.
+ */
+const maxAvatarLength = 32;
+
+/** Exactly one emoji from Unicode's recommended (RGI) set: no text, no pairs, no stray characters. */
+const singleEmoji = /^\p{RGI_Emoji}$/v;
+
+export function isAvatarEmoji(value: unknown): value is AvatarEmoji {
+  return typeof value === "string" && value.length <= maxAvatarLength && singleEmoji.test(value);
+}
+
+/**
  * A participant's role in the room. Voters play cards and count toward
  * the X/Y voted tally; spectators are present but structurally out of
  * the vote — no card slot, no vote entry, never counted.
@@ -120,6 +158,8 @@ export type WebSocketData = {
   deck?: DeckId;
   /** Role chosen at join — defaults to voter when absent. */
   role?: ParticipantRole;
+  /** Emoji avatar chosen on this device — initials when absent. */
+  avatar?: AvatarEmoji;
   /**
    * The tab's session id, from the `session` query param. Not
    * authentication: it only tells "this tab again" from "someone else with
@@ -239,6 +279,8 @@ export type JoinRoomSuccessMessage = {
     participants: Record<string, string | null>;
     /** Usernames watching the room without voting. */
     spectators: string[];
+    /** Emoji avatars by username; a member absent here shows initials. */
+    avatars: Record<string, AvatarEmoji>;
     admin: string;
     locked: boolean;
     revealed: boolean;
@@ -250,7 +292,8 @@ export type JoinRoomSuccessMessage = {
 
 export type UserJoinedMessage = {
   type: "userJoined";
-  data: { username: string; role: ParticipantRole };
+  /** `avatar` is absent when the member shows initials. */
+  data: { username: string; role: ParticipantRole; avatar?: AvatarEmoji };
 };
 
 export type UserLeftMessage = {

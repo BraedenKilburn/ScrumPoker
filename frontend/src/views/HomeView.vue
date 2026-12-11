@@ -1,12 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { decks, normalizeRoomId, type DeckId, type ParticipantRole } from "@shared/types";
+import {
+  decks,
+  normalizeRoomId,
+  type AvatarEmoji,
+  type DeckId,
+  type ParticipantRole,
+} from "@shared/types";
+import AvatarChooser from "@/components/AvatarChooser.vue";
 import PointCard from "@/components/PointCard.vue";
 import RoleToggle from "@/components/RoleToggle.vue";
 import type { RecentRoom } from "@/composables/useRecentRooms";
 import { useRecentRooms } from "@/composables/useRecentRooms";
 import { checkRoom } from "@/modules/api";
+import { loadAvatar, saveAvatar } from "@/modules/avatarPreference";
 import { usernameKey } from "@/modules/constants";
 import { deckTone } from "@/modules/deckTone";
 import { useRootStore } from "@/stores/root";
@@ -22,6 +30,10 @@ const fibonacciCards = decks.fibonacci.cards;
 const username = ref(localStorage.getItem(usernameKey) ?? "");
 const roomId = ref("");
 const joinRole = ref<ParticipantRole>("voter");
+// Saved as soon as it's picked: it's a device preference, not part of
+// one join, so closing the picker without joining still keeps it.
+const avatar = ref<AvatarEmoji | null>(loadAvatar());
+watch(avatar, saveAvatar);
 
 const store = useRootStore();
 const router = useRouter();
@@ -183,16 +195,20 @@ const disabled = computed(() => !username.value || submitting.value);
         </div>
 
         <div class="field-stack">
-          <FloatLabel variant="on">
-            <InputText
-              id="username"
-              v-model.trim="username"
-              autocomplete="name"
-              size="large"
-              autofocus
-            />
-            <label for="username">Display name</label>
-          </FloatLabel>
+          <div class="identity-row">
+            <AvatarChooser v-model="avatar" :name="username" />
+
+            <FloatLabel variant="on">
+              <InputText
+                id="username"
+                v-model.trim="username"
+                autocomplete="name"
+                size="large"
+                autofocus
+              />
+              <label for="username">Display name</label>
+            </FloatLabel>
+          </div>
 
           <FloatLabel variant="on">
             <InputText id="roomId" v-model.trim="roomId" autocomplete="off" size="large" />
@@ -245,7 +261,9 @@ const disabled = computed(() => !username.value || submitting.value);
             <span class="room-meta">
               <strong>{{ recentRoom.id.toUpperCase() }}</strong>
               <small>
-                as {{ recentRoom.username }}
+                as
+                <template v-if="recentRoom.avatar">{{ recentRoom.avatar }}</template>
+                {{ recentRoom.username }}
                 <span>{{ formatJoinedAt(recentRoom.joinedAt) }}</span>
               </small>
             </span>
@@ -445,6 +463,16 @@ const disabled = computed(() => !username.value || submitting.value);
 .field-stack {
   display: flex;
   flex-direction: column;
+  gap: 0.85rem;
+}
+
+/* --- Avatar --- */
+
+.identity-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
   gap: 0.85rem;
 }
 

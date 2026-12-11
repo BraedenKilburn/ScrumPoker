@@ -20,6 +20,7 @@ export function joinRoomSuccessMessage(
     data: {
       participants: Object.fromEntries(roomManager.voteSnapshot(roomId, forUser)),
       spectators: roomManager.getRoomSpectators(roomId),
+      avatars: roomManager.getRoomAvatars(roomId),
       admin: roomManager.getAdmin(roomId)!,
       locked: roomManager.getRoomLockState(roomId),
       revealed: roomManager.getRoomVisibility(roomId),

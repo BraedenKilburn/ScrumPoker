@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { getAvatarColor, getInitials, paletteVar } from "@/modules/avatarColor";
 import type { CardTone } from "@/modules/deckTone";
+import type { AvatarEmoji } from "@shared/types";
+import MemberAvatar from "@/components/MemberAvatar.vue";
 import PointCard from "@/components/PointCard.vue";
 import CrownIcon from "@primeicons/vue/crown";
 import TimesIcon from "@primeicons/vue/times";
 
 const props = defineProps<{
   name: string;
+  avatar?: AvatarEmoji;
   point?: string;
   isAdmin?: boolean;
   isCurrentUser?: boolean;
@@ -22,8 +24,6 @@ defineEmits<{
   remove: [];
 }>();
 
-const initials = computed(() => getInitials(props.name));
-const avatarBg = computed(() => paletteVar[getAvatarColor(props.name)]);
 const hasVoted = computed(() => props.point != null);
 const displayName = computed(() => (props.isCurrentUser ? "You" : props.name));
 </script>
@@ -31,9 +31,7 @@ const displayName = computed(() => (props.isCurrentUser ? "You" : props.name));
 <template>
   <div class="participant-card surface-panel" :class="{ 'is-current': isCurrentUser }">
     <div class="avatar-wrap">
-      <div class="avatar" :style="{ background: avatarBg }">
-        <span>{{ initials }}</span>
-      </div>
+      <MemberAvatar class="avatar" :name="name" :avatar="avatar" />
       <CrownIcon
         v-if="isAdmin"
         class="pi crown"
