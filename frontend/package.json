@@ -11,7 +11,7 @@
     "dev": "vite",
     "preview": "vite preview",
     "build": "vite build",
-    "type-check": "vue-tsc --noEmit -p tsconfig.json",
+    "type-check": "vue-tsc --build",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "oxlint",

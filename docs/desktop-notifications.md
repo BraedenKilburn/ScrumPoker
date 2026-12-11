@@ -68,9 +68,7 @@ Verify actual native sound behavior on target browsers and operating systems.
 Automated checks cover backend identity, session event routing, notification
 preferences, cross-tab suppression/ownership transfer, lifecycle, and audio.
 Workspace lint/type-check and a production build using the sample local socket
-URL pass. The explicit frontend
-application type-check also passes with `--ignoreDeprecations 6.0` (the existing
-project uses the deprecated `baseUrl` option). Run the full suite with
+URL pass. Run the full suite with
 `PORT=0 bun run test` so Bun receives the ephemeral-port setting at startup;
 setting it only inside the integration test did not avoid a port-3000 conflict.
 
