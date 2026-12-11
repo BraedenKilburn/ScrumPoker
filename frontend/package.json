@@ -20,22 +20,22 @@
     "fmt:check": "oxfmt --check"
   },
   "devDependencies": {
-    "@fontsource-variable/open-sans": "^5.3.0",
+    "@fontsource-variable/open-sans": "^5.3.1",
     "@primeicons/vue": "^8.1.0",
     "@primeuix/themes": "^3.1.1",
     "@tsconfig/node24": "^24.0.6",
-    "@types/node": "^24.19.4",
-    "@vitejs/plugin-vue": "^6.0.11",
+    "@types/node": "^24.19.5",
+    "@vitejs/plugin-vue": "^6.1.1",
     "@vue/devtools-api": "^8.2.1",
     "@vue/tsconfig": "^0.9.1",
     "pinia": "^4.1.0",
     "primevue": "^5.0.6",
     "typescript": "~6.0.3",
-    "vite": "^8.4.0",
+    "vite": "^8.4.2",
     "vite-plugin-vue-devtools": "^8.2.1",
     "vitest": "^5.1.2",
-    "vue": "^3.5.46",
-    "vue-router": "^5.6.0",
-    "vue-tsc": "^3.3.14"
+    "vue": "^3.5.47",
+    "vue-router": "^5.7.0",
+    "vue-tsc": "^3.4.1"
   }
 }
