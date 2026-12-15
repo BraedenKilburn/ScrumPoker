@@ -40,7 +40,7 @@ const manageableMembers = computed(() =>
       <li v-for="m in manageableMembers" :key="m.name">
         <MemberAvatar class="avatar" :name="m.name" :avatar="m.avatar" />
         <span class="name">
-          {{ m.name }}
+          <span class="name-text" :title="m.name">{{ m.name }}</span>
           <!-- An <svg> shows no tooltip for a title attribute, so the
                    label and tooltip live on a wrapper. -->
           <span v-if="m.isSpectator" role="img" aria-label="Spectating" title="Spectating">
@@ -79,68 +79,88 @@ const manageableMembers = computed(() =>
     list-style: none;
     margin: 0;
     padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
   }
 
   li {
     display: grid;
     grid-template-columns: auto 1fr auto auto;
     align-items: center;
-    gap: 0.6rem;
-    min-height: 2.75rem;
+    gap: 0.25rem;
+    padding: 0.5rem 0.6rem 0.5rem 0.8rem;
+    transition: background 0.15s ease;
+
+    & + li {
+      border-top: 1px solid var(--p-content-border-color);
+    }
+
+    &:hover {
+      background: var(--p-content-hover-background);
+    }
   }
 
   .avatar {
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: 0.4rem;
+    width: 2.1rem;
+    height: 2.1rem;
+    margin-right: 0.55rem;
+    border-radius: 0.5rem;
     display: flex;
     align-items: center;
     justify-content: center;
     color: #0a0a0a;
     font-weight: 800;
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     font-family: ui-monospace, monospace;
   }
 
   .name {
-    font-size: 0.9rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+
+    .name-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
 
     .role-eye {
-      margin-left: 0.35rem;
-      font-size: 0.7rem;
+      display: block;
+      font-size: 0.8rem;
       color: var(--p-text-muted-color);
     }
   }
 
   .icon-btn {
-    background: transparent;
-    border: 1px solid var(--p-content-border-color);
-    color: var(--p-text-muted-color);
-    width: 2rem;
-    height: 2rem;
-    border-radius: 0.5rem;
-    cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: none;
+    border-radius: 0.6rem;
+    background: transparent;
+    color: var(--p-text-muted-color);
+    cursor: pointer;
     transition:
       color 0.15s ease,
-      border-color 0.15s ease;
+      background 0.15s ease;
 
     &:hover:not(:disabled) {
-      color: var(--p-text-color);
-      border-color: var(--p-text-color);
+      background: color-mix(in srgb, var(--ink-amber) 15%, transparent);
+      color: var(--ink-amber);
     }
 
     &.danger:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--ink-red) 15%, transparent);
       color: var(--ink-red);
-      border-color: var(--p-red-400);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--p-primary-color);
+      outline-offset: -2px;
     }
 
     &:disabled {
@@ -152,8 +172,9 @@ const manageableMembers = computed(() =>
 
 .empty {
   margin: 0;
-  padding: 1rem 0;
+  padding: 1.25rem 1rem;
   color: var(--p-text-muted-color);
+  font-size: 0.9rem;
   text-align: center;
 }
 </style>

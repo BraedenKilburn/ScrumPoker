@@ -4,8 +4,10 @@ import Dialog from "primevue/dialog";
 import { decks, type DeckId } from "@shared/types";
 import ThemePreferenceControl from "@/components/ThemePreferenceControl.vue";
 import BellIcon from "@primeicons/vue/bell";
+import ChevronDownIcon from "@primeicons/vue/chevron-down";
 import CrownIcon from "@primeicons/vue/crown";
 import PaletteIcon from "@primeicons/vue/palette";
+import UsersIcon from "@primeicons/vue/users";
 import VolumeUpIcon from "@primeicons/vue/volume-up";
 
 const props = defineProps<{
@@ -20,6 +22,8 @@ const props = defineProps<{
   notificationDescription: string;
   /** For a view with a single appearance, where the choice would do nothing. */
   hideAppearance?: boolean;
+  /** How many people the `participants` slot lists. */
+  participantCount?: number;
 }>();
 
 const emit = defineEmits<{
@@ -31,12 +35,21 @@ const emit = defineEmits<{
 }>();
 
 const selectedDeck = ref(props.currentDeck);
+const participantsOpen = ref(false);
 const soundSwitch = ref<HTMLButtonElement | null>(null);
 
 watch(
   () => [props.visible, props.currentDeck, props.isAdmin],
   () => {
     selectedDeck.value = props.currentDeck;
+  },
+);
+
+// Settings always opens with the list folded away.
+watch(
+  () => props.visible,
+  (visible) => {
+    if (visible) participantsOpen.value = false;
   },
 );
 
@@ -132,10 +145,34 @@ function updateDeck() {
       />
     </div>
 
-    <details v-if="isAdmin && $slots.participants" class="participant-settings">
-      <summary class="setting-title">Manage participants</summary>
-      <slot name="participants" />
-    </details>
+    <section v-if="isAdmin && $slots.participants" class="participant-settings">
+      <button
+        type="button"
+        class="disclosure"
+        aria-controls="settings-participants"
+        aria-labelledby="settings-participants-label"
+        aria-describedby="settings-participants-description"
+        :aria-expanded="participantsOpen"
+        @click="participantsOpen = !participantsOpen"
+      >
+        <UsersIcon class="pi" aria-hidden="true" />
+        <span class="disclosure-copy">
+          <span id="settings-participants-label" class="setting-title">Manage participants</span>
+          <span id="settings-participants-description" class="disclosure-description">
+            Hand over the admin crown, or remove someone from the room.
+          </span>
+        </span>
+        <span v-if="participantCount" class="participant-count">{{ participantCount }}</span>
+        <ChevronDownIcon class="pi chevron" aria-hidden="true" />
+      </button>
+      <div id="settings-participants" class="fold" :class="{ open: participantsOpen }">
+        <div class="fold-clip">
+          <div class="participant-list">
+            <slot name="participants" />
+          </div>
+        </div>
+      </div>
+    </section>
 
     <form v-if="isAdmin" class="deck-settings" @submit.prevent="updateDeck">
       <fieldset>
@@ -277,19 +314,109 @@ legend {
   }
 }
 
-.participant-settings {
-  summary {
-    cursor: pointer;
+.disclosure {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  /* The hover fill reaches past the text, which stays in line with the other settings. */
+  width: calc(100% + 1.5rem);
+  margin: -0.6rem -0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: none;
+  border-radius: 0.8rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
 
-    &:focus-visible {
-      outline: 2px solid var(--p-primary-color);
-      outline-offset: 3px;
-    }
+  &:hover {
+    background: var(--p-content-hover-background);
   }
 
-  &[open] summary {
-    margin-bottom: 0.85rem;
+  &:focus-visible {
+    outline-offset: 0;
   }
+
+  .pi {
+    flex-shrink: 0;
+    color: var(--p-text-muted-color);
+  }
+
+  > .pi:first-child {
+    align-self: flex-start;
+    margin-top: 0.25rem;
+  }
+
+  .chevron {
+    transition: transform 0.28s ease;
+  }
+
+  &[aria-expanded="true"] .chevron {
+    transform: rotate(180deg);
+  }
+}
+
+.disclosure-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.disclosure-description {
+  color: var(--p-text-muted-color);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.participant-count {
+  min-width: 1.6rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: var(--p-content-hover-background);
+  color: var(--p-text-muted-color);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.disclosure:hover .participant-count {
+  background: var(--p-content-border-color);
+}
+
+/* A grid row can animate between its content's height and nothing. */
+.fold {
+  display: grid;
+  visibility: hidden;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.28s ease,
+    opacity 0.28s ease,
+    visibility 0.28s;
+
+  &.open {
+    visibility: visible;
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+.fold-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Scrolls on its own, so a full room doesn't push the deck out of reach. */
+.participant-list {
+  max-height: 17rem;
+  margin-top: 1.1rem;
+  overflow-y: auto;
+  border: 1px solid var(--p-content-border-color);
+  border-radius: 0.8rem;
 }
 
 .participant-settings,

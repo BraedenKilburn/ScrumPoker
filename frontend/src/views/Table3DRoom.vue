@@ -645,6 +645,7 @@ onBeforeRouteLeave(() => {
       :notifications-unavailable="notificationsUnavailable"
       :notification-description="notificationDescription"
       hide-appearance
+      :participant-count="members.length + spectatorMembers.length - 1"
       @toggle-notifications="toggleNotifications"
       @toggle-sound="toggleSoundCues"
       @change-deck="confirmDeck"
@@ -665,9 +666,6 @@ onBeforeRouteLeave(() => {
         /></label>
       </template>
       <template #participants>
-        <p v-if="members.length + spectatorMembers.length > 1" class="manage-hint">
-          The crown transfers your admin role. The trash icon removes someone from the room.
-        </p>
         <ParticipantManageList
           :members="members"
           :spectators="spectatorMembers"
@@ -693,13 +691,6 @@ onBeforeRouteLeave(() => {
 </template>
 
 <style scoped>
-.manage-hint {
-  margin: 0 0 0.75rem;
-  color: var(--p-text-muted-color);
-  font-size: 0.9rem;
-  line-height: 1.5;
-}
-
 /* A layer over the canvas: only the pieces themselves take the pointer. */
 .room {
   --edge: 0.9rem;
