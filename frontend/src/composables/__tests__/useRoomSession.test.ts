@@ -673,3 +673,31 @@ describe("table vote input", () => {
     expect(sentOfType(socket, "submitVote").map(({ data }) => data.vote)).toEqual(["8", undefined]);
   });
 });
+
+describe("participant management", () => {
+  it.each(["voter", "spectator"])(
+    "can remove or promote a %s until admin rights transfer",
+    (role) => {
+      const { session, socket } = joinedRoom("admin", { admin: null });
+      for (const username of ["Bob", "Chris"]) {
+        socket.emitMessage({ type: "userJoined", data: { username, role } });
+      }
+      session.handleRemoveParticipant("admin");
+      session.makeAdmin("admin");
+      session.handleRemoveParticipant("Bob");
+      socket.emitMessage({
+        type: "participantRemoved",
+        data: { participant: "Bob", removedBy: "admin" },
+      });
+      session.makeAdmin("Chris");
+      socket.emitMessage({ type: "adminTransferred", data: { newAdmin: "Chris" } });
+      expect(session.isAdmin.value).toBe(false);
+      session.handleRemoveParticipant("Chris");
+      session.makeAdmin("admin");
+      expect(socket.sent.map((frame) => JSON.parse(frame))).toEqual([
+        { type: "removeParticipant", data: { participant: "Bob" } },
+        { type: "transferAdmin", data: { newAdmin: "Chris" } },
+      ]);
+    },
+  );
+});

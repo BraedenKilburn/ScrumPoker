@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from
 import { onBeforeRouteLeave } from "vue-router";
 import { reactionEmojis, type DeckId, type ReactionEmoji } from "@shared/types";
 import MemberAvatar from "@/components/MemberAvatar.vue";
+import ParticipantManageList from "@/components/ParticipantManageList.vue";
 import RoomSettingsDialog from "@/components/RoomSettingsDialog.vue";
 import TableResults from "@/components/TableResults.vue";
 import type { RoomReaction } from "@/composables/useReactions";
@@ -65,7 +66,9 @@ const {
   votesVisible,
   changeDeck,
   copyRoomLink,
+  handleRemoveParticipant,
   leaveRoom,
+  makeAdmin,
   sendReaction,
   startNewRound,
   teardownRoomSession,
@@ -466,7 +469,20 @@ onBeforeRouteLeave(() => {
       @toggle-sound="toggleSoundCues"
       @change-deck="confirmDeck"
       @after-hide="settingsButton?.focus()"
-    />
+    >
+      <template #participants>
+        <p v-if="members.length + spectatorMembers.length > 1" class="manage-hint">
+          The crown transfers your admin role. The trash icon removes someone from the room.
+        </p>
+        <ParticipantManageList
+          :members="members"
+          :spectators="spectatorMembers"
+          :disabled="!isConnected"
+          @transfer-admin="makeAdmin"
+          @remove-participant="handleRemoveParticipant"
+        />
+      </template>
+    </RoomSettingsDialog>
 
     <div class="splats" aria-hidden="true">
       <span
@@ -483,6 +499,13 @@ onBeforeRouteLeave(() => {
 </template>
 
 <style scoped>
+.manage-hint {
+  margin: 0 0 0.75rem;
+  color: var(--p-text-muted-color);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
 /* A layer over the canvas: only the pieces themselves take the pointer. */
 .room {
   --edge: 0.9rem;

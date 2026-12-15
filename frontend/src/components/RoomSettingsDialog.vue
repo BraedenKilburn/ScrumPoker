@@ -125,6 +125,11 @@ function updateDeck() {
       />
     </div>
 
+    <details v-if="isAdmin && $slots.participants" class="participant-settings">
+      <summary class="setting-title">Manage participants</summary>
+      <slot name="participants" />
+    </details>
+
     <form v-if="isAdmin" class="deck-settings" @submit.prevent="updateDeck">
       <fieldset>
         <legend><CrownIcon class="pi" aria-hidden="true" /> Change deck</legend>
@@ -265,6 +270,22 @@ legend {
   }
 }
 
+.participant-settings {
+  summary {
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--p-primary-color);
+      outline-offset: 3px;
+    }
+  }
+
+  &[open] summary {
+    margin-bottom: 0.85rem;
+  }
+}
+
+.participant-settings,
 .deck-settings {
   margin-top: 1.4rem;
   padding-top: 1.4rem;
