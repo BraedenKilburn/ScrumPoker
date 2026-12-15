@@ -66,12 +66,19 @@ function updateDeck() {
     @update:visible="emit('update:visible', $event)"
     @after-hide="emit('afterHide')"
   >
+    <div v-if="$slots['table-controls']" class="view-settings">
+      <slot name="table-controls" />
+    </div>
     <div class="sound-setting">
       <VolumeUpIcon class="pi" aria-hidden="true" />
       <div class="setting-copy">
         <span id="settings-sound-label" class="setting-title">Sound</span>
         <p id="settings-sound-description">
-          Play in-app chimes when votes are revealed or a new round starts.
+          {{
+            hideAppearance
+              ? "Play card sounds, reactions and round chimes."
+              : "Play in-app chimes when votes are revealed or a new round starts."
+          }}
         </p>
       </div>
       <button
@@ -419,5 +426,18 @@ button:focus-visible {
   .current {
     margin-left: 1.9rem;
   }
+}
+</style>
+
+<style scoped>
+.view-settings {
+  display: grid;
+  gap: 0.85rem;
+  padding-bottom: 1rem;
+}
+.view-settings :slotted(a) {
+  color: var(--p-primary-color);
+  font-weight: 700;
+  width: fit-content;
 }
 </style>

@@ -6,10 +6,11 @@ import { createTableScene, type TableRoom } from "../scene";
 // tween in one frame, so a roster change before that frame interrupts it.
 let frame: (now: number) => void;
 let world: Scene;
+const draws: boolean[] = [];
 vi.mock("three", async (importOriginal) => ({
   ...(await importOriginal<typeof import("three")>()),
   WebGLRenderer: class {
-    shadowMap = {};
+    shadowMap = { needsUpdate: false };
     capabilities = { getMaxAnisotropy: () => 1 };
     getPixelRatio() {
       return 1;
@@ -17,10 +18,9 @@ vi.mock("three", async (importOriginal) => ({
     setPixelRatio() {}
     setClearColor() {}
     setSize() {}
-    setAnimationLoop(callback: typeof frame) {
-      frame = callback;
-    }
+
     render(scene: Scene) {
+      draws.push(this.shadowMap.needsUpdate);
       world = scene;
     }
     clear() {}
@@ -30,6 +30,7 @@ vi.mock("three", async (importOriginal) => ({
 }));
 vi.mock("three/addons/controls/OrbitControls.js", () => ({
   OrbitControls: class {
+    addEventListener() {}
     target = new Vector3();
     update() {}
     dispose() {}
@@ -45,9 +46,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("turns a late vote face up even if another voter joins before it lands", async () => {
+function setup(reduced = true) {
+  draws.length = 0;
   vi.useFakeTimers();
-  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  const request = vi.fn((callback: typeof frame) => {
+    frame = callback;
+    return 1;
+  });
+  vi.stubGlobal("requestAnimationFrame", request);
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  vi.stubGlobal("document", { hidden: false, addEventListener() {} });
+  vi.stubGlobal("matchMedia", () => ({ matches: reduced, addEventListener() {} }));
   vi.stubGlobal("window", { innerWidth: 800, innerHeight: 600, addEventListener() {} });
   const table = createTableScene({
     addEventListener() {},
@@ -61,6 +70,11 @@ it("turns a late vote face up even if another voter joins before it lands", asyn
     voters: [],
     revealed: true,
   };
+  return { table, room, request };
+}
+
+it("turns a late vote face up even if another voter joins before it lands", async () => {
+  const { table, room } = setup();
   table.setRoom(room);
   await vi.advanceTimersByTimeAsync(0);
   const voter = { name: "Ben", isAdmin: true, point: "1" };
@@ -70,10 +84,62 @@ it("turns a late vote face up even if another voter joins before it lands", asyn
     frame(performance.now());
     await vi.advanceTimersByTimeAsync(16);
   }
-  // The two meshes of the played card are its front and back.
+  // A card has two printed faces and a beveled core.
   const card = world.children.find(
-    (child) => child instanceof Group && child.children.length === 2,
+    (child) =>
+      child instanceof Group &&
+      child.children.length === 3 &&
+      child.children.every((part) => part.type === "Mesh"),
   );
   expect(card!.getWorldDirection(new Vector3()).y).toBeGreaterThan(0);
+  table.dispose();
+});
+
+it("reveals a full room together even during a deal and cancels a stale result", async () => {
+  const { table, room } = setup(false);
+  const revealed = vi.fn();
+  table.setHandlers({
+    onPlay: vi.fn(),
+    onPickMember: vi.fn(),
+    onSound: vi.fn(),
+    onLabels: vi.fn(),
+    onDrag: vi.fn(),
+    onRevealed: revealed,
+  });
+  room.voters = Array.from({ length: 16 }, (_, i) => ({
+    name: "Voter " + i,
+    isAdmin: false,
+    point: "1",
+  }));
+  table.setRoom({ ...room, revealed: false });
+  frame(0);
+  table.setRoom(room);
+  for (let i = 1; i <= 15; i++) frame(i * 50);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(revealed).toHaveBeenCalledTimes(1);
+  const cards = world.children.filter(
+    (child) => child instanceof Group && child.children.every((part) => part.type === "Mesh"),
+  );
+  expect(cards).toHaveLength(16);
+  expect(cards.every((card) => card.getWorldDirection(new Vector3()).y > 0)).toBe(true);
+  table.setRoom({ ...room, revealed: false });
+  table.setRoom(room);
+  table.setRoom({ ...room, revealed: false, voters: [] });
+  for (let i = 16; i <= 32; i++) frame(i * 50);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(revealed).toHaveBeenCalledTimes(1);
+  table.dispose();
+});
+
+it("sleeps after a still frame and skips unchanged shadows and the spectator hand pass", () => {
+  const { table, room, request } = setup();
+  table.setRoom({ ...room, revealed: false });
+  frame(100);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(draws).toEqual([true]);
+  table.highlightCard(null);
+  frame(200);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(draws).toEqual([true, false]);
   table.dispose();
 });

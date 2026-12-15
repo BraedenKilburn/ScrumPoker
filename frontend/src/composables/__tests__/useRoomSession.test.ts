@@ -1,3 +1,4 @@
+import { createRoomLifetime } from "../roomLifetime";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { CloseReason } from "@shared/types";
@@ -727,4 +728,25 @@ describe("participant management", () => {
       ]);
     },
   );
+});
+
+it("shares a live vote, role and socket across renderers until leaving the room", () => {
+  const owner = createRoomLifetime();
+  const session = owner.open("room1", () => joinedRoom("admin", { admin: null }).session);
+  const socket = FakeSocket.instances[0];
+  session.vote("5");
+  owner.leaveUnless("ROOM1");
+  const next = owner.open("room1", () => useRoomSession("room1"));
+  expect(FakeSocket.instances).toHaveLength(1);
+  expect(socket.closedWith).toBeNull();
+  expect(next.pointEstimate.value).toBe("5");
+  expect(next.isAdmin.value).toBe(true);
+  const notice = vi.fn();
+  const detach = next.attachView({ onNotice: notice });
+  socket.emitMessage({ type: "userJoined", data: { username: "Bo", role: "voter" } });
+  expect(notice).toHaveBeenCalledWith("Bo joined the room");
+  detach();
+  owner.leaveUnless("another");
+  expect(socket.closedWith).not.toBeNull();
+  expect(useRootStore().username).toBeFalsy();
 });

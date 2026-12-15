@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  DoubleSide,
   CircleGeometry,
   CylinderGeometry,
   DirectionalLight,
@@ -7,6 +8,7 @@ import {
   Fog,
   Group,
   HemisphereLight,
+  InstancedMesh,
   MathUtils,
   Mesh,
   MeshBasicMaterial,
@@ -22,7 +24,7 @@ import {
   Sprite,
   SpriteMaterial,
   SpotLight,
-  Timer,
+  Plane,
   TorusGeometry,
   Vector2,
   Vector3,
@@ -32,7 +34,9 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { AvatarEmoji } from "@shared/types";
 import { createDust, createEffects, createTimeline, ease } from "./effects";
 import { seatOrder, seatScale, voterAngles } from "./seating";
-import { createTextures, readPalette, type Badge } from "./textures";
+import { addTrim, cardStock, weave } from "./finishes";
+import { cameraLayout, placeLabels, type Anchor, type Plate, type Preset } from "./layout";
+import { createTextures, readPalette } from "./textures";
 
 export type TablePerson = { name: string; avatar?: AvatarEmoji | null; isAdmin: boolean };
 export type TableVoter = TablePerson & { point?: string };
@@ -46,6 +50,7 @@ export type TableRoom = {
   voters: readonly TableVoter[];
   deck: readonly string[];
   revealed: boolean;
+  canVote?: boolean;
 };
 
 export type TableHandlers = {
@@ -55,6 +60,9 @@ export type TableHandlers = {
   onPickMember: (name: string) => void;
   /** Every card has turned over after a reveal. */
   onRevealed: () => void;
+  onLabels: (plates: Plate[]) => void;
+  onSound: (sound: "slide" | "land" | "flip" | "reaction", pan: number) => void;
+  onDrag: (state: "play" | "withdraw" | "cancel" | null) => void;
 };
 
 type Seat = {
@@ -69,7 +77,7 @@ type Seat = {
   mat: Mesh<PlaneGeometry, MeshBasicMaterial>;
   face: Sprite;
   label: Sprite;
-  badge: Sprite;
+
   /** The viewer is the camera, so their own avatar only shows in the lobby. */
   visible: boolean;
   wobble: number;
@@ -112,9 +120,8 @@ const HAND_MARGIN = 0.03;
 const REVEAL_TILT = 0.62;
 const REVEAL_LIFT = 0.36;
 
-/** How far a name hangs below its face, and a badge out from its middle. */
+/** How far a lobby name hangs below its face. */
 const LABEL_DROP = 0.88;
-const BADGE_OFFSET = 0.58;
 
 /** Render layers: the hand draws in a second pass, always on top. */
 const WORLD = 0;
@@ -132,7 +139,6 @@ const LOBBY_GUESTS: TablePerson[] = [
   { name: "Elle Park", isAdmin: false },
 ];
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const euler = new Euler(0, 0, 0, "YXZ");
 
 function faceDownQuaternion(yaw: number) {
@@ -146,12 +152,24 @@ function faceDownQuaternion(yaw: number) {
  * WebGL is unavailable.
  */
 export function createTableScene(canvas: HTMLCanvasElement) {
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  let still = motion.matches;
   const palette = readPalette();
   const abort = new AbortController();
 
   // ── Renderer, camera, light ──
 
+  let frame: number | undefined;
+  let dirtyShadow = true;
+  let settling = 0;
+  let lastFrame = 0;
+  function wake() {
+    if (!disposed && frame === undefined && !document.hidden) frame = requestAnimationFrame(render);
+  }
+  function settle() {
+    settling = 0.55;
+    wake();
+  }
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setClearColor(0x09090b, 1);
@@ -172,7 +190,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   controls.dampingFactor = 0.08;
   controls.enablePan = false;
   controls.minDistance = 6;
-  controls.maxDistance = 34;
+  controls.maxDistance = 90;
   controls.minPolarAngle = 0.15;
   controls.maxPolarAngle = 1.25;
   controls.target.copy(LOBBY_TARGET);
@@ -180,44 +198,60 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   controls.enabled = false;
 
   const sky = new HemisphereLight(0xdde7ff, 0x0b0b0f, 0.75);
-  const lamp = new SpotLight(0xffffff, 180, 45, 0.62, 0.55, 1.5);
+  const lamp = new SpotLight(0xffeed9, 185, 45, 0.62, 0.55, 1.5);
   lamp.position.set(1.5, 15, 3);
   lamp.castShadow = true;
   lamp.shadow.mapSize.set(2048, 2048);
   lamp.shadow.bias = -0.0004;
-  const fill = new DirectionalLight(0x9ab6ff, 0.35);
-  fill.position.set(-6, 5, -4);
+  const fill = new DirectionalLight(0xa4caff, 0.75);
+  fill.position.set(-6, 5, -7);
+  const edge = new DirectionalLight(0x67ffd2, 0.45);
+  edge.position.set(2, 2, -8);
+  scene.add(edge);
   for (const light of [sky, lamp, fill]) light.layers.enableAll();
   scene.add(sky, lamp, lamp.target, fill);
 
   const textures = createTextures(palette, renderer.capabilities.getMaxAnisotropy());
-  const timeline = createTimeline(still);
+  const timeline = createTimeline(still, wake);
   const effects = createEffects(scene, timeline, textures);
 
   // ── Table ──
 
   const flat = -Math.PI / 2;
+  const cloth = weave();
+  addTrim(scene, TABLE_R);
   const darkWood = new MeshStandardMaterial({ color: 0x1f1f23, roughness: 0.6, metalness: 0.2 });
   const tableTop = new Mesh(new CylinderGeometry(TABLE_R, TABLE_R * 0.96, 0.32, 96), darkWood);
   tableTop.position.y = -0.16;
+  tableTop.castShadow = true;
   tableTop.receiveShadow = true;
   const felt = new Mesh(
     new CircleGeometry(FELT_R, 96),
-    new MeshStandardMaterial({ map: textures.felt("", SLOT_R / FELT_R), roughness: 0.95 }),
+    new MeshStandardMaterial({
+      map: textures.felt("", SLOT_R / FELT_R),
+      roughness: 0.96,
+      bumpMap: cloth,
+      bumpScale: 0.012,
+    }),
   );
   felt.rotation.x = flat;
   felt.position.y = 0.002;
   felt.receiveShadow = true;
   const rim = new Mesh(
     new TorusGeometry(TABLE_R, 0.26, 24, 128),
-    new MeshStandardMaterial({ color: 0x27272a, roughness: 0.35, metalness: 0.35 }),
+    new MeshStandardMaterial({
+      color: 0x322b2b,
+      roughness: 0.52,
+      bumpMap: cloth,
+      bumpScale: 0.006,
+    }),
   );
   rim.rotation.x = Math.PI / 2;
   rim.position.y = 0.02;
   rim.castShadow = true;
   rim.receiveShadow = true;
   const glowRing = new Mesh(
-    new TorusGeometry(FELT_R - 0.12, 0.022, 8, 160),
+    new TorusGeometry(FELT_R - 0.25, 0.022, 8, 160),
     new MeshBasicMaterial({ color: palette.hues.emerald, transparent: true, opacity: 0.65 }),
   );
   glowRing.rotation.x = Math.PI / 2;
@@ -268,6 +302,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   // ── Cards ──
 
   const cardGeometry = new PlaneGeometry(CARD_W, CARD_H);
+  const stock = cardStock(CARD_W, CARD_H);
+  const stockMaterial = new MeshStandardMaterial({ color: 0xf7e6ca, roughness: 0.65 });
   const backMaterial = new MeshStandardMaterial({
     map: textures.cardBack(),
     emissive: 0xffffff,
@@ -290,12 +326,12 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     const unlit = new MeshBasicMaterial({ map, alphaTest: 0.5 });
     const front = new Mesh<PlaneGeometry, Card["front"]["material"]>(cardGeometry, lit);
     const back = new Mesh(cardGeometry, backMaterial);
-    front.position.z = 0.004;
-    back.position.z = -0.004;
+    front.position.z = 0.012;
+    back.position.z = -0.012;
     back.rotation.y = Math.PI;
     const group = new Group();
     group.rotation.order = "YXZ";
-    group.add(front, back);
+    group.add(front, back, new Mesh(stock, stockMaterial));
     return {
       group,
       front,
@@ -320,14 +356,16 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   /** In the hand's overlay pass, or in the world where it casts a shadow. */
   function setLayer(card: Card, layer: number) {
     // Under the lamp, a hand seen from above would be bleached by it.
+    dirtyShadow = true;
     card.front.material = layer === HAND ? card.unlit : card.lit;
     card.group.traverse((part) => {
       part.layers.set(layer);
-      part.castShadow = layer === WORLD;
+      part.castShadow = layer === WORLD && part !== outline;
     });
   }
 
   function discard(card: Card) {
+    dirtyShadow = true;
     card.move++;
     card.group.removeFromParent();
     card.lit.dispose();
@@ -340,6 +378,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     to: { position: Vector3; quaternion: Quaternion; scale: number },
     seconds: number,
     arc: number,
+    curve = ease.outCubic,
   ) {
     const move = ++card.move;
     card.flying = true;
@@ -353,12 +392,13 @@ export function createTableScene(canvas: HTMLCanvasElement) {
       seconds,
       (k) => {
         if (card.move !== move) return;
+        dirtyShadow = true;
         group.position.lerpVectors(from.position, to.position, k);
         group.position.y += Math.sin(k * Math.PI) * arc;
         group.quaternion.slerpQuaternions(from.quaternion, to.quaternion, k);
         group.scale.setScalar(from.scale + (to.scale - from.scale) * k);
       },
-      ease.outCubic,
+      curve,
     );
     if (card.move !== move) return false;
     card.flying = false;
@@ -384,30 +424,22 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     scale: TABLE_CARD * seat.size,
   });
 
-  async function flip(card: Card, seat: Seat, yaw: number) {
-    const move = ++card.move;
-    card.flying = false;
-    card.faceUp = true;
-    const { group } = card;
-    group.position.copy(seat.slotAt);
-    group.scale.setScalar(TABLE_CARD * seat.size);
-    const turn = Math.atan2(Math.sin(yaw - seat.angle), Math.cos(yaw - seat.angle));
-    await timeline.tween(0.8, (k) => {
-      if (card.move !== move) return;
-      const pitch = Math.PI / 2 + (REVEAL_TILT - Math.PI) * k;
-      group.rotation.set(pitch, seat.angle + turn * k, 0);
-      group.position.y = seat.slotAt.y + Math.sin(k * Math.PI) * 0.9 + REVEAL_LIFT * k;
-    });
-    if (card.move === move && !disposed) {
+  async function flip(card: Card, seat: Seat) {
+    // Start from the actual pose even if Reveal interrupts the deal.
+    const arrived = await fly(card, faceUpPose(seat), 0.62, 0.72, ease.inOutCubic);
+    if (arrived && !disposed && !still)
       effects.ripple(seat.slotAt, textures.toneOf(card.value, room?.deck ?? []));
-    }
   }
 
   async function land(card: Card, seat: Seat, seconds: number, arc: number, color: string) {
-    if (!(await fly(card, slotPose(seat), seconds, arc))) return;
-    effects.ripple(seat.slotAt, color);
+    if (!(await fly(card, slotPose(seat), seconds, arc, ease.inOutCubic))) return;
+    if (!still) effects.ripple(seat.slotAt, color);
+    if (seat.isMe && !disposed) handlers?.onSound("land", 0);
     // Played into a round that is already face up.
-    if (flipped) void flip(card, seat, cameraYaw());
+    if (flipped) {
+      card.faceUp = true;
+      await flip(card, seat);
+    }
   }
 
   // ── The viewer's hand ──
@@ -419,6 +451,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   let handLift = 0.25;
 
   function buildHand() {
+    cancelDrag();
+    highlightCard(null);
     for (const card of hand) discard(card);
     if (room) played.delete(room.me);
     hoveredCard = null;
@@ -441,6 +475,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
    * a phone. Cards never overlap: every value has to be readable to be picked.
    */
   function layoutHand() {
+    settle();
     const held = hand.filter((card) => card.inHand);
     if (!held.length) return;
     const viewHeight = 2 * HAND_Z * Math.tan(MathUtils.degToRad(camera.fov / 2));
@@ -484,11 +519,14 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   function updateHand(dt: number) {
     const pull = still ? 1 : 1 - Math.exp(-dt * 14);
     for (const card of hand) {
-      if (!card.inHand) continue;
+      if (!card.inHand || drag?.card === card) continue;
       const { home, group } = card;
-      const lifted = card === hoveredCard;
+      const lifted = card === (focusedCard ?? hoveredCard);
       handPosition.set(
-        home.x,
+        home.x +
+          (hoveredCard?.inHand && !lifted && Math.abs(home.y - hoveredCard.home.y) < 0.12
+            ? Math.sign(home.x - hoveredCard.home.x) * handScale * 0.04
+            : 0),
         home.y + (lifted ? CARD_H * handScale * handLift : 0),
         home.z + (lifted ? 0.15 : 0),
       );
@@ -501,6 +539,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   }
 
   function returnToHand(card: Card) {
+    cancelDrag();
     card.move++;
     card.flying = false;
     card.faceUp = false;
@@ -540,26 +579,21 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     mat.rotation.set(flat, angle, 0);
     mat.position.set(slotAt.x, 0.006, slotAt.z);
 
-    const sprite = (map: ReturnType<typeof textures.avatar>, alphaTest = 0) =>
+    const sprite = (map: ReturnType<typeof textures.avatar> | null, alphaTest = 0) =>
       new Sprite(
         new SpriteMaterial({ map, transparent: !alphaTest, alphaTest, depthWrite: !!alphaTest }),
       );
     const face = sprite(textures.avatar(person.name, person.avatar), 0.2);
-    const label = sprite(textures.label(person.name, person.isAdmin));
-    const badge = sprite(textures.badge({ kind: "voted" }, []));
-    label.scale.set(2 * size, 0.5 * size, 1);
-    // In a full room neighbours overlap a little; a name still shows over them.
-    label.material.depthTest = false;
-    badge.scale.setScalar(0.5 * size);
-    // Offset in the sprite's own plane, not the world's: however the camera
-    // is turned, the name sits under the face and the badge on its corner.
-    label.center.set(0.5, 0.5 + LABEL_DROP / 0.5);
-    badge.center.set(0.5 - BADGE_OFFSET / 0.5, 0.5 - BADGE_OFFSET / 0.5);
-    for (const part of [face, label, badge]) part.position.copy(avatarAt);
+    const label = sprite(room ? null : textures.label(person.name, person.isAdmin));
 
-    face.visible = label.visible = visible;
-    badge.visible = false;
-    group.add(mat, face, label, badge);
+    label.scale.set(2 * size, 0.5 * size, 1);
+    // Only the decorative lobby seats use a texture for their names.
+    label.material.depthTest = false;
+    label.center.set(0.5, 0.5 + LABEL_DROP / 0.5);
+    for (const part of [face, label]) part.position.copy(avatarAt);
+    face.visible = visible;
+    label.visible = !room;
+    group.add(mat, face, label);
     scene.add(group);
 
     return {
@@ -574,7 +608,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
       mat,
       face,
       label,
-      badge,
+
       visible,
       wobble: 0,
       hover: 0,
@@ -646,15 +680,26 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     }
   }
 
-  /** An empty place says someone hasn't voted; only a vote gets a badge. */
-  function updateBadges() {
+  const projected = new Vector3();
+  function projectSeats() {
+    if (!room || !handlers) return;
+    const anchors: Anchor[] = [];
+    const { innerWidth: w, innerHeight: h } = window;
     for (const seat of seats) {
-      const card = played.get(seat.name);
-      seat.badge.visible = seat.visible && !!card;
-      if (!card) continue;
-      const state: Badge = flipped ? { kind: "value", value: card.value } : { kind: "voted" };
-      seat.badge.material.map = textures.badge(state, room?.deck ?? []);
+      if (!seat.visible) continue;
+      projected.copy(seat.face.position).applyMatrix4(camera.matrixWorldInverse);
+      if (projected.z >= 0) continue;
+      const radius =
+        (seat.face.scale.x * h * camera.projectionMatrix.elements[5]) / (-4 * projected.z);
+      projected.applyMatrix4(camera.projectionMatrix);
+      anchors.push({
+        name: seat.name,
+        x: ((1 + projected.x) * w) / 2,
+        y: ((1 - projected.y) * h) / 2,
+        radius,
+      });
     }
+    handlers.onLabels(placeLabels(anchors, w, h, room.isVoter ? h * (w < h ? 0.27 : 0.23) : 12));
   }
 
   const towardCamera = new Vector3();
@@ -662,25 +707,24 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     for (const seat of seats) {
       if (!seat.visible) continue;
       const { index, size } = seat;
-      const bob = still ? 0 : Math.sin(time * 1.5 + index * 1.3) * 0.07;
+      const bob = still || room ? 0 : Math.sin(time * 1.5 + index * 1.3) * 0.07;
       const target = seat === hoveredSeat ? 1 : 0;
-      seat.hover += (target - seat.hover) * (1 - Math.exp(-dt * 12));
+      seat.hover += (target - seat.hover) * (still ? 1 : 1 - Math.exp(-dt * 12));
       seat.wobble = Math.max(0, seat.wobble - dt * 1.4);
       const wobble = still ? 0 : seat.wobble;
       const bounce = 0.22 * wobble * Math.abs(Math.sin(time * 18));
       seat.face.scale.setScalar(1.25 * size * (1 + 0.14 * seat.hover + bounce));
       seat.face.material.rotation = Math.sin(time * 26) * 0.35 * wobble;
       seat.face.position.y = AVATAR_Y + bob + 0.15 * seat.hover;
-      // A touch nearer than the face, so neither is ever drawn behind it.
+      if (room) continue;
+      // Keep lobby captions in front of the sprites.
       towardCamera.copy(camera.position).sub(seat.face.position).setLength(0.05);
       seat.label.position.copy(seat.face.position).add(towardCamera);
-      seat.badge.position.copy(seat.label.position);
     }
-    // The viewer's empty place pulses until they play.
+    // Brighten the viewer’s place when a card is over the felt.
     const own = seats.find((seat) => seat.isMe && !seat.visible);
     if (own) {
-      own.mat.material.opacity =
-        played.has(own.name) || still ? 0.75 : 0.45 + 0.55 * Math.sin(time * 3) ** 2;
+      own.mat.material.opacity = drag?.valid ? 1 : played.has(own.name) || still ? 0.75 : 0.9;
     }
   }
 
@@ -694,13 +738,23 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   const rosterKey = (view: TableRoom) => [view.me, view.isVoter, faceKey(view.voters)].join("|");
 
   function setRoom(next: TableRoom) {
+    settle();
+    if (!next.canVote || next.revealed !== room?.revealed || next.deck !== room?.deck) cancelDrag();
     const prev = room;
+    if (
+      drag &&
+      next.voters.find((v) => v.name === next.me)?.point !==
+        prev?.voters.find((v) => v.name === next.me)?.point
+    )
+      cancelDrag();
     room = next;
+    if (prev?.isVoter !== next.isVoter) frameCamera();
     if (prev?.roomId !== next.roomId) {
       felt.material.map = textures.felt(next.roomId, SLOT_R / FELT_R);
     }
     if (prev?.deck !== next.deck || prev.isVoter !== next.isVoter) buildHand();
     if (!prev || prev.roomId !== next.roomId || rosterKey(prev) !== rosterKey(next)) {
+      cancelDrag();
       arrangeSeats(next);
       retainTableTextures();
     }
@@ -717,7 +771,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
       }
     }
     syncCards(next);
-    updateBadges();
+
     if (next.revealed && !prev?.revealed) void reveal();
   }
 
@@ -754,7 +808,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     scene.attach(card.group);
     setLayer(card, WORLD);
     played.set(seat.name, card);
-    void land(card, seat, 0.6, 1.1, palette.hues.emerald);
+    handlers?.onSound("slide", 0);
+    void land(card, seat, 0.45, 0.85, palette.hues.emerald);
   }
 
   function deal(value: string, seat: Seat) {
@@ -766,48 +821,42 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     scene.add(card.group);
     played.set(seat.name, card);
     seat.wobble = 0.45;
-    void land(card, seat, 0.7, 0.9, palette.hueOf(seat.name));
+    void land(card, seat, 0.48, 0.9, palette.hueOf(seat.name));
   }
 
   async function sweep(card: Card, to = new Vector3(0, 0.05, 0)) {
     const pose = { position: to, quaternion: faceDownQuaternion(0), scale: TABLE_CARD * 0.25 };
     await fly(card, pose, 0.55, 0.5);
     discard(card);
+    wake();
   }
 
   async function reveal() {
     const run = ++revealRun;
-    const stale = () => disposed || run !== revealRun;
-    // Let a card still in the air land first, so it doesn't jump to its slot.
-    for (let i = 0; i < 30 && [...played.values()].some((card) => card.flying); i++) {
-      await sleep(60);
-      if (stale()) return;
-    }
     flipped = true;
-    const yaw = cameraYaw();
-    for (const { name: player } of seats) {
-      // Looked up each time: the table can rearrange between two cards.
-      const card = played.get(player);
-      const seat = seatOf(player);
-      if (!card || !seat) continue;
-      const vote = room?.voters.find(({ name }) => name === player)?.point;
+    if (played.size) handlers?.onSound("flip", 0);
+    const turns: Promise<void>[] = [];
+    for (const seat of seats) {
+      const card = played.get(seat.name);
+      if (!card) continue;
+      const vote = room?.voters.find(({ name }) => name === seat.name)?.point;
       if (vote != null) setValue(card, vote);
-      void flip(card, seat, yaw);
-      if (!still) await sleep(150);
-      if (stale()) return;
+      card.faceUp = true;
+      turns.push(flip(card, seat));
     }
-    await sleep(still ? 0 : 650);
-    if (stale()) return;
-    updateBadges();
-    handlers?.onRevealed();
+    await Promise.all(turns);
+    if (!disposed && run === revealRun) handlers?.onRevealed();
   }
 
   /** Clears the table without ceremony. */
   function clearRoom() {
+    cancelDrag();
+    focusedCard = null;
     revealRun++;
     flipped = false;
     for (const [name, card] of played) if (name !== room?.me) discard(card);
     played.clear();
+    highlightCard(null);
     for (const card of hand) discard(card);
     hand = [];
     order = [];
@@ -821,9 +870,12 @@ export function createTableScene(canvas: HTMLCanvasElement) {
 
   /** The viewer takes a seat among stand-ins, wearing what the form says. */
   function showLobby(me: { name: string; avatar: AvatarEmoji | null }) {
+    wake();
     const name = me.name || "You";
     if (room) {
       clearRoom();
+      panel = false;
+      frameCamera();
       clearSeats();
       felt.material.map = textures.felt("", SLOT_R / FELT_R);
     }
@@ -881,21 +933,37 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     if (await swoop(LOBBY_CAMERA, LOBBY_TARGET, 1.3)) controls.autoRotate = !still;
   }
 
-  /** To the viewer's place: their chair as a voter, higher up as a spectator. */
-  async function takeSeat(isVoter: boolean, seconds = 0.9) {
-    const distance = 14 * pullBack();
-    const arrived = await (isVoter
-      ? swoop(
-          new Vector3(0, 0.7, 0.71).normalize().multiplyScalar(distance),
-          new Vector3(0, 0, 0.5),
-          seconds,
-        )
-      : swoop(
-          new Vector3(0, 0.86, 0.5).normalize().multiplyScalar(distance * 1.05),
-          new Vector3(0, 0, 0),
-          seconds,
-        ));
-    if (arrived) controls.enabled = true;
+  let preset: Preset = "Auto";
+  let panel = false;
+  function layout(voter: boolean) {
+    return cameraLayout(preset, window.innerWidth, window.innerHeight, voter, panel);
+  }
+
+  async function takeSeat(isVoter: boolean, seconds = 0.65, next: Preset = preset) {
+    preset = next;
+    frameCamera();
+    const { distance, elevation, orbit } = layout(isVoter);
+    controls.maxDistance = Math.max(40, distance * 2);
+    const arrived = await swoop(
+      new Vector3(0, Math.sin(elevation), Math.cos(elevation)).multiplyScalar(distance),
+      new Vector3(),
+      seconds,
+    );
+    if (arrived) controls.enabled = orbit;
+  }
+
+  function showResults(open: boolean) {
+    if (panel === open) return;
+    const previous = layout(!!room?.isVoter);
+    panel = open;
+    const next = layout(!!room?.isVoter);
+    if (previous.offsetX === next.offsetX) return;
+    frameCamera();
+    camera.position
+      .sub(controls.target)
+      .multiplyScalar(next.distance / previous.distance)
+      .add(controls.target);
+    settle();
   }
 
   // ── Reactions ──
@@ -927,6 +995,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
         : // Spectators have no seat: theirs come in from beyond the table.
           (seatOf(from)?.avatarAt.clone() ?? new Vector3(0, 3, -9));
     const atViewer = target === room?.me;
+    handlers?.onSound("reaction", MathUtils.clamp(origin.clone().project(camera).x, -1, 1));
     // A spectator, or someone who left as it flew, has no seat to hit.
     const centre = new Vector3(0, 0.6, 0);
     await effects.lob(emoji, origin, () =>
@@ -950,19 +1019,22 @@ export function createTableScene(canvas: HTMLCanvasElement) {
 
   const ray = new Raycaster();
   const pointer = new Vector2();
-  function pick(event: PointerEvent): Card | Seat | null {
-    if (!room) return null;
+  function aim(event: PointerEvent) {
     const box = canvas.getBoundingClientRect();
     pointer.set(
       ((event.clientX - box.left) / box.width) * 2 - 1,
       -((event.clientY - box.top) / box.height) * 2 + 1,
     );
     ray.setFromCamera(pointer, camera);
+  }
+  function pick(event: PointerEvent): Card | Seat | null {
+    if (!room) return null;
+    aim(event);
     ray.layers.set(HAND);
     const onHand = ray.intersectObjects(handGroup.children)[0]?.object.parent;
     if (onHand) return hand.find((card) => card.group === onHand) ?? null;
     ray.layers.set(WORLD);
-    const own = room && played.get(room.me);
+    const own = played.get(room.me);
     if (own && ray.intersectObject(own.group).length) return own;
     const shown = seats.filter((seat) => seat.visible);
     const onFace = ray.intersectObjects(
@@ -973,12 +1045,106 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   }
   const isCard = (hit: Card | Seat | null): hit is Card => !!hit && "inHand" in hit;
 
-  let pressed: { x: number; y: number } | null = null;
+  let focusedCard: Card | null = null;
+  let pressed: { id: number; x: number; y: number; hit: Card | Seat | null } | null = null;
+  let drag: { card: Card; valid: boolean; withdrawing: boolean; restore: () => void } | null = null;
   const listen = { signal: abort.signal };
+  const tablePlane = new Plane(new Vector3(0, 1, 0), 0);
+  const drop = new Vector3();
+
+  function cancelDrag() {
+    const start = pressed;
+    pressed = null;
+    if (drag) {
+      drag.restore();
+      drag = null;
+      handlers?.onDrag(null);
+      canvas.style.cursor = "";
+      settle();
+    }
+    if (start && isCard(start.hit) && canvas.hasPointerCapture(start.id))
+      canvas.releasePointerCapture(start.id);
+  }
+
+  function moveCard(event: PointerEvent, card: Card) {
+    if (!drag) {
+      const withdrawing = !card.inHand;
+      const { group } = card;
+      const home = group.position.clone(),
+        rotation = group.quaternion.clone(),
+        scale = group.scale.clone();
+      if (withdrawing) {
+        handGroup.attach(group);
+        setLayer(card, HAND);
+      }
+      drag = {
+        card,
+        valid: false,
+        withdrawing,
+        restore: () => {
+          if (!withdrawing) return;
+          scene.add(group);
+          setLayer(card, WORLD);
+          group.position.copy(home);
+          group.quaternion.copy(rotation);
+          group.scale.copy(scale);
+        },
+      };
+    }
+    aim(event);
+    const point = ray.ray.intersectPlane(tablePlane, drop);
+    drag.valid = drag.withdrawing
+      ? pointer.y >= -1 && pointer.y < -0.56 && Math.abs(pointer.x) <= 1
+      : !!point && point.length() <= FELT_R && Math.abs(pointer.x) <= 1 && Math.abs(pointer.y) <= 1;
+    handlers?.onDrag(drag.valid ? (drag.withdrawing ? "withdraw" : "play") : "cancel");
+    const local = drop.set(pointer.x, pointer.y, 0).unproject(camera);
+    camera.worldToLocal(local);
+    local.multiplyScalar(-HAND_Z / local.z);
+    card.group.position.copy(local).sub(handGroup.position);
+    card.group.rotation.set(-0.12, 0, 0);
+    card.group.scale.setScalar(handScale * 1.06);
+    canvas.style.cursor = "grabbing";
+    wake();
+  }
+
+  // Grab cards before OrbitControls sees pointerdown. Outside a card, native
+  // orbit and pinch gestures retain ownership of the entire gesture.
   canvas.addEventListener(
     "pointerdown",
     (event) => {
-      pressed = { x: event.clientX, y: event.clientY };
+      if (!event.isPrimary || event.button !== 0) {
+        cancelDrag();
+        return;
+      }
+      const hit = pick(event);
+      pressed = { id: event.pointerId, x: event.clientX, y: event.clientY, hit };
+      if (isCard(hit) && room?.canVote && !hit.flying) {
+        event.stopImmediatePropagation();
+        canvas.setPointerCapture(event.pointerId);
+      }
+    },
+    { ...listen, capture: true },
+  );
+  canvas.addEventListener(
+    "pointermove",
+    (event) => {
+      if (pressed && pressed.id === event.pointerId) {
+        const { hit, x, y } = pressed;
+        if (drag || Math.hypot(event.clientX - x, event.clientY - y) > 6) {
+          if (isCard(hit) && !hit.flying && room?.canVote) moveCard(event, hit);
+          else pressed = null;
+        }
+        return;
+      }
+      if (event.pointerType === "touch" || drag) return;
+      const hit = pick(event);
+      const card = isCard(hit) && room?.canVote ? hit : null;
+      const seat = hit && !isCard(hit) ? hit : null;
+      if (card === hoveredCard && seat === hoveredSeat) return;
+      hoveredCard = card;
+      hoveredSeat = seat;
+      canvas.style.cursor = hoveredCard ? "grab" : hoveredSeat ? "pointer" : "";
+      settle();
     },
     listen,
   );
@@ -986,23 +1152,27 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     "pointerup",
     (event) => {
       const start = pressed;
-      pressed = null;
-      // A drag orbits the table; only a still press is a click.
-      if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) return;
-      const hit = pick(event);
-      if (isCard(hit)) handlers?.onPlay(hit.value);
-      else if (hit) handlers?.onPickMember(hit.name);
+      if (!start || start.id !== event.pointerId) return;
+      if (drag) moveCard(event, drag.card);
+      const hit = start.hit;
+      const valid = drag
+        ? drag.valid
+        : Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 6 && pick(event) === hit;
+      cancelDrag();
+      if (!valid || !hit) return;
+      if (isCard(hit)) {
+        if (room?.canVote) handlers?.onPlay(hit.value);
+      } else handlers?.onPickMember(hit.name);
     },
     listen,
   );
-  canvas.addEventListener(
-    "pointermove",
+  canvas.addEventListener("pointercancel", cancelDrag, listen);
+  canvas.addEventListener("lostpointercapture", cancelDrag, listen);
+  window.addEventListener("blur", cancelDrag, listen);
+  window.addEventListener(
+    "keydown",
     (event) => {
-      if (event.pointerType === "touch") return;
-      const hit = pick(event);
-      hoveredCard = isCard(hit) ? hit : null;
-      hoveredSeat = isCard(hit) ? null : hit;
-      canvas.style.cursor = hit ? "pointer" : "";
+      if (event.key === "Escape") cancelDrag();
     },
     listen,
   );
@@ -1011,73 +1181,137 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     () => {
       hoveredCard = null;
       hoveredSeat = null;
+      if (!drag) canvas.style.cursor = "";
+      settle();
     },
     listen,
   );
 
-  /** Lifts a card as if hovered: how keyboard focus shows on the canvas. */
+  // A high-contrast border remains visible when the focused card has
+  // already left the hand. Reparent it so it follows the card through play.
+  const outline = new Mesh(
+    new PlaneGeometry(CARD_W + 0.085, CARD_H + 0.085),
+    new MeshBasicMaterial({ color: 0xfff1a6, side: DoubleSide }),
+  );
   function highlightCard(value: string | null) {
-    hoveredCard = hand.find((card) => card.inHand && card.value === value) ?? null;
+    focusedCard = hand.find((card) => card.value === value) ?? null;
+    outline.removeFromParent();
+    outline.castShadow = false;
+    if (focusedCard) focusedCard.group.add(outline);
+    settle();
   }
 
   // ── Loop ──
-
-  /** How much further back a portrait screen has to sit to fit the table. */
-  function pullBack() {
-    return Math.max(1, 1.05 / camera.aspect);
-  }
-
-  function resize() {
-    renderer.setSize(window.innerWidth, window.innerHeight, false);
-    const before = pullBack();
-    camera.aspect = window.innerWidth / window.innerHeight;
+  function frameCamera() {
+    const { innerWidth: w, innerHeight: h } = window;
+    camera.aspect = w / h;
+    const { offsetX, offsetY, distance } = layout(!!room?.isVoter);
+    if (room) camera.setViewOffset(w, h, offsetX, offsetY, w, h);
+    else camera.clearViewOffset();
+    // The hand is held at a fixed depth. Cancel the world projection shift.
+    const unit = (2 * HAND_Z * Math.tan(MathUtils.degToRad(camera.fov / 2))) / h;
+    handGroup.position.set(room ? offsetX * unit : 0, room ? -offsetY * unit : 0, 0);
+    fog.near = room ? distance + 6 : 20;
+    fog.far = room ? distance + 28 : 40;
     camera.updateProjectionMatrix();
-    // Keeps the table clear of the fog from however far back it is seen.
-    // Someone already seated keeps their angle and zoom: only the shape changed.
-    if (controls.enabled) {
-      camera.position
-        .sub(controls.target)
-        .multiplyScalar(pullBack() / before)
-        .add(controls.target);
-    }
-    fog.near = 20 * pullBack();
-    fog.far = 40 * pullBack();
+  }
+  function resize() {
+    cancelDrag();
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    frameCamera();
+    if (room) void takeSeat(room.isVoter, 0);
     layoutHand();
   }
   window.addEventListener("resize", resize, listen);
+  controls.addEventListener("change", wake);
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.hidden) {
+        cancelDrag();
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        frame = undefined;
+      } else {
+        lastFrame = 0;
+        settle();
+      }
+    },
+    listen,
+  );
+  motion.addEventListener(
+    "change",
+    (event) => {
+      still = event.matches;
+      timeline.setStill(still);
+      controls.autoRotate = !room && !still;
+      settle();
+    },
+    listen,
+  );
+  canvas.addEventListener(
+    "webglcontextrestored",
+    () => {
+      dirtyShadow = true;
+      settle();
+    },
+    listen,
+  );
   resize();
 
-  const timer = new Timer();
-  renderer.setAnimationLoop((now) => {
-    timer.update(now);
-    const dt = Math.min(0.05, timer.getDelta());
-    const time = timer.getElapsed();
+  function render(now: number) {
+    frame = undefined;
+    if (disposed || document.hidden) return;
+    const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 1 / 60;
+    lastFrame = now;
     timeline.advance(dt);
     updateHand(dt);
-    updateSeats(dt, time);
-    if (!still) {
-      dust.rotation.y += dt * 0.02;
-      glowRing.material.opacity = 0.45 + 0.25 * Math.sin(time * 1.2);
+    updateSeats(dt, now / 1000);
+    if (focusedCard) {
+      outline.layers.set(focusedCard.inHand || drag?.card === focusedCard ? HAND : WORLD);
+      outline.position.z = focusedCard.inHand || focusedCard.faceUp ? -0.016 : 0.016;
     }
-    controls.update();
+    if (!still && !room) dust.rotation.y += dt * 0.02;
+    glowRing.material.opacity = drag?.valid
+      ? 1
+      : room || still
+        ? 0.55
+        : 0.45 + 0.25 * Math.sin(now * 0.0012);
+    controls.update(dt);
     renderer.clear();
-    renderer.shadowMap.needsUpdate = true;
-    camera.layers.set(WORLD);
+    renderer.shadowMap.needsUpdate = dirtyShadow;
+    dirtyShadow = false;
     renderer.render(scene, camera);
-    renderer.clearDepth();
-    camera.layers.set(HAND);
-    renderer.render(scene, camera);
-    camera.layers.set(WORLD);
-  });
+    projectSeats();
+    if (handGroup.children.length) {
+      renderer.clearDepth();
+      camera.layers.set(HAND);
+      renderer.render(scene, camera);
+      camera.layers.set(WORLD);
+    }
+    settling -= dt;
+    if (timeline.active || (!still && (!room || settling > 0))) wake();
+    if (frame === undefined) lastFrame = 0;
+  }
 
   function dispose() {
     disposed = true;
     abort.abort();
-    renderer.setAnimationLoop(null);
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    outline.removeFromParent();
+    outline.geometry.dispose();
+    outline.material.dispose();
+    cloth.dispose();
+    stock.dispose();
+    stockMaterial.dispose();
     controls.dispose();
     clearRoom();
     clearSeats();
     scene.traverse((part) => {
+      if (part instanceof Sprite) {
+        part.material.dispose();
+        return;
+      }
+      if (part instanceof InstancedMesh) part.dispose();
       if (!(part instanceof Mesh || part instanceof Points)) return;
       part.geometry.dispose();
       for (const material of [part.material].flat()) material.dispose();
@@ -1099,6 +1333,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     },
     setRoom,
     showLobby,
+    showResults,
     takeSeat,
     popReaction,
     throwReaction,

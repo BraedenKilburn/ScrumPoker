@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, shallowRef, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { reactionEmojis, type DeckId, type ReactionEmoji } from "@shared/types";
 import MemberAvatar from "@/components/MemberAvatar.vue";
@@ -12,6 +12,9 @@ import { useTableFeed } from "@/composables/useTableFeed";
 import { useVoteInput } from "@/composables/useVoteInput";
 import { reactionLabels } from "@/modules/reactionLabels";
 import { roundResult, type Estimate } from "@/modules/roundResult";
+import { playTableSound } from "@/modules/table3d/sound";
+import { presets, type Preset, type Plate } from "@/modules/table3d/layout";
+import { deckTone, toneColor } from "@/modules/deckTone";
 import type { TableRoom, TableScene } from "@/modules/table3d/scene";
 import BullseyeIcon from "@primeicons/vue/bullseye";
 import CheckIcon from "@primeicons/vue/check";
@@ -69,7 +72,6 @@ const {
   makeAdmin,
   sendReaction,
   startNewRound,
-  teardownRoomSession,
   toggleNotifications,
   toggleSoundCues,
   toggleVoteLock,
@@ -88,13 +90,64 @@ const tableRoom = computed<TableRoom>(() => ({
   voters: members.value,
   deck: points.value,
   revealed: votesVisible.value,
+  canVote: canVote.value,
 }));
 
 /** Set once the cards have turned over, so the panel never spoils them. */
 const cardsTurned = ref(false);
 const result = computed(() => roundResult(members.value, points.value));
 
+const plates = shallowRef<Plate[]>([]);
+const others = computed(
+  () => new Map(members.value.filter((m) => !m.isCurrentUser).map((m) => [m.name, m])),
+);
+const labels = computed(() =>
+  plates.value.flatMap((plate) => {
+    const member = others.value.get(plate.name);
+    if (!member) return [];
+    const value = cardsTurned.value ? member.point : undefined;
+    const status = member.point == null ? "waiting" : value ? "voted " + value : "voted";
+    return [
+      {
+        ...plate,
+        admin: member.isAdmin,
+        status,
+        badge: value ?? (member.point != null ? "✓" : ""),
+        color: value ? toneColor(deckTone(value, points.value)) : undefined,
+      },
+    ];
+  }),
+);
+function updateLabels(next: Plate[]) {
+  if (
+    next.length === plates.value.length &&
+    next.every((p, i) => {
+      const old = plates.value[i];
+      return old.name === p.name && old.x === p.x && old.y === p.y && old.width === p.width;
+    })
+  )
+    return;
+  plates.value = next;
+}
+const dragState = ref<"play" | "withdraw" | "cancel" | null>(null);
+const shortcuts = ref(localStorage.getItem("table-shortcuts") !== "off");
+const savedCamera = localStorage.getItem("table-camera");
+const preset = ref<Preset>(presets.find((value) => value === savedCamera) ?? "Auto");
+watch(preset, (value) => {
+  localStorage.setItem("table-camera", value);
+  void props.scene.takeSeat(isVoter.value, 0.5, value);
+});
+watch(shortcuts, (enabled) => {
+  cancelPending();
+  localStorage.setItem("table-shortcuts", enabled ? "on" : "off");
+});
+
 props.scene.setHandlers({
+  onLabels: updateLabels,
+  onSound: playTableSound,
+  onDrag: (state) => {
+    dragState.value = state;
+  },
   onPlay: vote,
   onPickMember: (name) => sendReaction(reaction.value, name),
   onRevealed: () => {
@@ -110,11 +163,12 @@ const stopSeating = watch(
   () => isVoter.value || isSpectator.value,
   (seated) => {
     if (!seated) return;
-    stopSeating();
-    void props.scene.takeSeat(isVoter.value, 1.6);
+
+    void props.scene.takeSeat(isVoter.value, 0.9, preset.value);
     const name = roomId.value.toUpperCase();
     feed.push(isVoter.value ? `Welcome to ${name}, ${username.value}!` : `Watching ${name}`);
   },
+  { immediate: true },
 );
 
 watch(votesVisible, (visible) => {
@@ -140,7 +194,10 @@ function remarkOnResult() {
 
 const allIn = computed(() => totalCount.value > 0 && votedCount.value === totalCount.value);
 
-watch(pendingCard, (card) => props.scene.highlightCard(card || null));
+const focusedValue = ref<string | null>(null);
+watch([pendingCard, focusedValue], ([pending, focused]) =>
+  props.scene.highlightCard(pending || focused),
+);
 
 const revealButton = useTemplateRef("revealButton");
 const canReveal = computed(
@@ -155,23 +212,25 @@ function newRound() {
   if (isAdmin.value && votesVisible.value) startNewRound();
 }
 
-watch(allIn, (everyone) => {
-  if (everyone && isAdmin.value && !votesVisible.value) {
-    feed.push("Everyone's in. Time to reveal!");
-  }
-});
-
 const hint = computed(() => {
+  if (dragState.value === "play") return "Release to vote";
+  if (dragState.value === "withdraw") return "Release to withdraw";
+  if (dragState.value === "cancel") return "Release to cancel";
   if (connectionStatus.value === "reconnecting") return "Connection lost. Reconnecting…";
   if (votesVisible.value || !(isVoter.value || isSpectator.value)) return "";
   if (allIn.value) {
     return isAdmin.value
-      ? "Everyone's in. Press R or hit Reveal."
+      ? shortcuts.value
+        ? "Everyone's in. Press R or hit Reveal."
+        : "Everyone's in. Select Reveal."
       : `Everyone's in. Waiting for ${adminUsername.value} to reveal.`;
   }
   if (isSpectator.value) return "You're watching. Click a teammate to throw a reaction.";
   if (votesLocked.value) return "The votes are locked.";
-  if (!pointEstimate.value) return "Pick a card from your hand, or type its number.";
+  if (!pointEstimate.value)
+    return shortcuts.value
+      ? "Tap a card, drag it to the felt, or type its number."
+      : "Tap a card or drag it to the felt.";
   return "Click another card to change your vote or your played card to withdraw.";
 });
 
@@ -183,7 +242,8 @@ const splats = ref<{ id: number; emoji: string; left: string; top: string }[]>([
 /** The viewer's own untargeted reactions, popping up over their avatar. */
 const pops = ref<{ id: number; emoji: string }[]>([]);
 // On a phone the open panel covers the people on that side of the table.
-const reactionsMinimized = ref(matchMedia("(max-width: 640px)").matches);
+const phone = matchMedia("(max-width: 640px), (max-height: 560px)");
+const reactionsMinimized = ref(phone.matches);
 
 /** Reacts for the whole room, and readies the same emoji for throwing at someone. */
 function chooseReaction(emoji: ReactionEmoji) {
@@ -191,7 +251,7 @@ function chooseReaction(emoji: ReactionEmoji) {
   sendReaction(emoji);
 }
 
-let lastReactionId = 0;
+let lastReactionId = reactionBursts.value.at(-1)?.id ?? 0;
 const stopReactions = watch(reactionBursts, (bursts) => {
   for (const burst of bursts) {
     if (burst.id <= lastReactionId) continue;
@@ -227,7 +287,16 @@ function clearSplat(id: number) {
 
 const helpOpen = ref(false);
 /** Kept from round to round: whoever wants the table clear wants it clear next time too. */
-const resultsMinimized = ref(false);
+const resultsMinimized = ref(phone.matches);
+function fitPanels() {
+  reactionsMinimized.value = phone.matches;
+  resultsMinimized.value = phone.matches;
+}
+phone.addEventListener("change", fitPanels);
+watch(
+  () => cardsTurned.value && !resultsMinimized.value,
+  (open) => props.scene.showResults(open),
+);
 const settingsOpen = ref(false);
 const settingsButton = useTemplateRef("settingsButton");
 const spectatorNames = computed(() => spectatorMembers.value.map(({ name }) => name).join(", "));
@@ -242,9 +311,12 @@ function resetView() {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape") helpOpen.value = false;
+  if (!shortcuts.value || event.isComposing || event.defaultPrevented) return;
   if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
   if (settingsOpen.value) return;
-  if ((event.target as Element | null)?.closest("input, textarea, select")) return;
+  if ((event.target as Element | null)?.closest("input, textarea, select, [contenteditable=true]"))
+    return;
   const key = event.key.toLowerCase();
   if (/^[\d?/]$/.test(key)) return typeKey(key);
   if (key === "r") return reveal();
@@ -253,26 +325,46 @@ function onKeydown(event: KeyboardEvent) {
   if (key !== "shift") cancelPending();
   if (key === "n") newRound();
   else if (key === "v") resetView();
-  else if (key === "escape") helpOpen.value = false;
 }
 
 onMounted(() => window.addEventListener("keydown", onKeydown));
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
+  phone.removeEventListener("change", fitPanels);
   feed.dispose();
 });
 
 onBeforeRouteLeave(() => {
-  // Teardown forgets our name; without this the table would redraw without us.
+  // Stop sending room changes before the lobby reclaims this canvas.
   stopTable();
   stopSeating();
   stopReactions();
-  teardownRoomSession();
+  cancelPending();
 });
 </script>
 
 <template>
   <main class="room">
+    <div class="seat-labels" aria-label="Teammates" role="group">
+      <button
+        v-for="plate in labels"
+        :key="plate.name"
+        type="button"
+        class="nameplate"
+        :style="{
+          transform: 'translate(' + plate.x + 'px,' + plate.y + 'px)',
+          width: plate.width + 'px',
+        }"
+        :title="plate.name"
+        :disabled="!canReact"
+        :aria-label="`${plate.name}${plate.admin ? ', admin' : ''}, ${plate.status}. Send ${reactionLabels[reaction]}`"
+        @click="sendReaction(reaction, plate.name)"
+      >
+        <span v-if="plate.admin" aria-hidden="true">♛</span>
+        <span class="seat-name">{{ plate.name }}</span>
+        <b v-if="plate.badge" :style="{ background: plate.color }">{{ plate.badge }}</b>
+      </button>
+    </div>
     <header class="top glass" aria-label="Room controls">
       <span class="logo">Scrum Poker</span>
       <button class="room-chip" type="button" title="Copy room link" @click="copyRoomLink">
@@ -280,10 +372,29 @@ onBeforeRouteLeave(() => {
         <component :is="copiedRoomLink ? CheckIcon : CloneIcon" class="pi" aria-hidden="true" />
       </button>
       <span class="spacer" />
-      <span class="count" :class="{ all: allIn }" role="status">
+      <button
+        type="button"
+        class="count progress"
+        :class="{ all: allIn }"
+        popovertarget="table-voters"
+        :aria-label="`${votedCount} of ${totalCount} voted. Show voters`"
+        title="Show voters"
+      >
         <span class="dot" aria-hidden="true" />
-        {{ votedCount }}/{{ totalCount }} <span class="wide-only">voted</span>
-      </span>
+        <span role="status"
+          >{{ votedCount }}/{{ totalCount }} <span class="wide-only">voted</span></span
+        >
+      </button>
+      <!-- All names remain available when a crowded table or close zoom hides a label. -->
+      <section id="table-voters" class="voters glass" popover="auto" aria-label="Voters">
+        <h2 class="over">Voters</h2>
+        <div v-for="member in members" :key="member.name">
+          <span>{{ member.name }}{{ member.isCurrentUser ? " (you)" : "" }}</span>
+          <strong>{{
+            member.point == null ? "Waiting" : cardsTurned ? member.point : "Voted"
+          }}</strong>
+        </div>
+      </section>
       <span v-if="isSpectator" class="watching">
         <EyeIcon class="pi" aria-hidden="true" />
         <span class="wide-only">Spectating</span>
@@ -337,7 +448,7 @@ onBeforeRouteLeave(() => {
         class="btn btn-ghost btn-icon"
         type="button"
         aria-label="Reset camera view"
-        title="Reset view (V)"
+        :title="shortcuts ? 'Reset view (V)' : 'Reset view'"
         @click="resetView"
       >
         <BullseyeIcon class="pi" aria-hidden="true" />
@@ -419,16 +530,23 @@ onBeforeRouteLeave(() => {
         v-for="card in points"
         :key="card"
         type="button"
-        :aria-label="`Vote ${card}`"
+        :aria-label="pointEstimate === card ? 'Withdraw ' + card : 'Vote ' + card"
         :aria-pressed="pointEstimate === card"
         :disabled="!canVote"
         @click="vote(card)"
-        @focus="scene.highlightCard(card)"
-        @blur="scene.highlightCard(null)"
+        @focus="focusedValue = card"
+        @blur="focusedValue = null"
       />
     </div>
 
-    <div class="hint glass" :class="{ low: isSpectator }" :hidden="!hint" aria-live="polite">
+    <div
+      v-if="pointEstimate && isVoter && preset !== 'Presentation'"
+      class="my-vote glass"
+      role="status"
+    >
+      Your vote · {{ pointEstimate }}
+    </div>
+    <div class="hint glass" :hidden="!hint" aria-live="polite">
       {{ hint }}
     </div>
 
@@ -439,7 +557,7 @@ onBeforeRouteLeave(() => {
     <TableResults
       v-if="votesVisible && cardsTurned"
       v-model:minimized="resultsMinimized"
-      class="side-panel"
+      class="side-panel result-panel"
       :result="result"
       :cards="points"
       :can-reset="isAdmin && isConnected"
@@ -450,13 +568,19 @@ onBeforeRouteLeave(() => {
       <p class="over">How to play</p>
       <ul>
         <li v-if="isVoter">
-          Click a card in your hand to vote, or type its number (<kbd>1</kbd> <kbd>3</kbd> for 13).
-          <kbd>?</kbd> plays the unsure card, and for T-shirt sizes <kbd>1</kbd> is XS. Click
-          another card to change your vote. Click your played card to withdraw, even after reveal.
+          Tap a card or drag it onto the felt. To withdraw, tap your played card or drag it back
+          into your hand.
         </li>
-        <li v-if="isAdmin"><kbd>R</kbd> reveals, <kbd>N</kbd> starts a new round.</li>
-        <li v-else>{{ adminUsername }} runs the room and reveals when everyone's in.</li>
-        <li>Drag to orbit the table, scroll or pinch to zoom, <kbd>V</kbd> to snap back.</li>
+        <li v-if="shortcuts && isVoter">
+          Type the value (<kbd>1</kbd> <kbd>3</kbd> for 13), <kbd>?</kbd> for unsure, or a position
+          for sizes (<kbd>1</kbd> for XS).
+        </li>
+        <li v-if="isAdmin && shortcuts"><kbd>R</kbd> reveals, <kbd>N</kbd> starts a new round.</li>
+        <li v-if="!isAdmin">{{ adminUsername }} runs the room and reveals the votes.</li>
+        <li>
+          Choose a camera in Settings. In Auto, Seated or Free orbit, drag to orbit and pinch or
+          scroll to zoom. <span v-if="shortcuts">Press <kbd>V</kbd> to reset.</span>
+        </li>
         <li>Click a reaction on the left to react. Click a teammate to throw it at them.</li>
       </ul>
     </div>
@@ -476,6 +600,20 @@ onBeforeRouteLeave(() => {
       @change-deck="confirmDeck"
       @after-hide="settingsButton?.focus()"
     >
+      <template #table-controls>
+        <RouterLink :to="{ name: 'Room', params: { id: roomId }, query: $route.query }"
+          >Switch to classic view →</RouterLink
+        >
+        <label class="table-option"
+          >Camera
+          <select v-model="preset" aria-label="Camera">
+            <option v-for="option in presets" :key="option">{{ option }}</option>
+          </select>
+        </label>
+        <label class="table-option"
+          >Keyboard shortcuts <input v-model="shortcuts" type="checkbox"
+        /></label>
+      </template>
       <template #participants>
         <p v-if="members.length + spectatorMembers.length > 1" class="manage-hint">
           The crown transfers your admin role. The trash icon removes someone from the room.
@@ -734,8 +872,7 @@ onBeforeRouteLeave(() => {
 
 .hint {
   position: absolute;
-  /* Just clear of the hand, which the scene sizes as a share of the height. */
-  bottom: 23vh;
+  top: var(--below-top);
   left: 50%;
   box-sizing: border-box;
   width: max-content;
@@ -747,10 +884,6 @@ onBeforeRouteLeave(() => {
   font-weight: 600;
   text-align: center;
   transform: translateX(-50%);
-
-  &.low {
-    bottom: 1.2rem;
-  }
 }
 
 .feed {
@@ -842,14 +975,7 @@ onBeforeRouteLeave(() => {
   animation: splat 1.4s cubic-bezier(0.2, 0.9, 0.3, 1) both;
 }
 
-/* Too narrow for one row of cards: the hand stacks in two and stands taller. */
-@media (max-aspect-ratio: 1 / 1) {
-  .hint:not(.low) {
-    bottom: 27vh;
-  }
-}
-
-@media (max-width: 640px) {
+@media (max-width: 960px) {
   .top .logo,
   .spectators,
   .wide-only {
@@ -873,7 +999,7 @@ onBeforeRouteLeave(() => {
   }
 
   .reactions {
-    top: 43%;
+    top: 48%;
   }
 
   .hint {
@@ -936,6 +1062,224 @@ onBeforeRouteLeave(() => {
   100% {
     opacity: 0;
     transform: translate(-50%, -30%) scale(0.9);
+  }
+}
+.progress {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+.voters {
+  margin: auto;
+  width: min(20rem, 90vw);
+  max-height: 70dvh;
+  padding: 1rem;
+  overflow: auto;
+  color: var(--p-text-color);
+  background: var(--p-surface-900);
+  pointer-events: auto;
+  & > div {
+    display: flex;
+    gap: 1rem;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.5rem 0;
+    font-size: 0.9rem;
+  }
+  span {
+    overflow-wrap: anywhere;
+  }
+  strong {
+    color: var(--p-emerald-300);
+  }
+}
+@media (min-width: 961px) {
+  .room:has(.hand-buttons) .result-panel {
+    max-height: calc(76dvh - var(--below-top));
+  }
+}
+.table-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+}
+.table-option select {
+  background: var(--p-surface-800);
+  border: 1px solid var(--p-content-border-color);
+  border-radius: 0.5rem;
+  padding: 0.45rem;
+  color: inherit;
+  font: inherit;
+}
+.table-option input {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--p-primary-color);
+}
+.nameplate {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 5px;
+  border-radius: 16px;
+  background: #12161df2;
+  color: #fafafa;
+  font:
+    700 13px/1 "Open Sans Variable",
+    sans-serif;
+  box-shadow: 0 2px 5px #0006;
+  border: 1px solid #ffffff36;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.nameplate:disabled {
+  cursor: default;
+}
+.nameplate:hover:not(:disabled) {
+  border-color: var(--p-emerald-300);
+}
+.seat-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nameplate b {
+  background: var(--p-emerald-400);
+  color: #09090b;
+  min-width: 20px;
+  line-height: 20px;
+  padding-inline: 2px;
+  border-radius: 12px;
+}
+.my-vote {
+  position: absolute;
+  bottom: var(--edge);
+  left: var(--edge);
+  padding: 0.4rem 0.75rem;
+  font-size: 0.83rem;
+  font-weight: 700;
+}
+@media (max-width: 960px) {
+  .my-vote {
+    bottom: 26%;
+    left: 0.5rem;
+    font-size: 0.75rem;
+  }
+  .hint {
+    max-width: 64vw;
+  }
+}
+@media (max-width: 640px) {
+  .room {
+    --edge: 0.4rem;
+    --below-top: 4rem;
+  }
+
+  .top .watching,
+  .top .count .dot,
+  .room-chip .pi {
+    display: none;
+  }
+  .top .room-chip {
+    min-width: 3rem;
+  }
+}
+@media (max-width: 640px), (max-height: 560px) {
+  .reactions.minimized {
+    top: var(--below-top);
+    transform: none;
+    flex-direction: row;
+    padding: 0.2rem;
+  }
+  .reactions.minimized .me-spot,
+  .reactions.minimized .react:not([aria-pressed="true"]) {
+    display: none;
+  }
+  .reactions.minimized .toggle,
+  .reactions.minimized .react {
+    margin: 0;
+  }
+  .reactions:not(.minimized) {
+    max-height: calc(100dvh - 9rem);
+    overflow-y: auto;
+  }
+  .reactions:not(.minimized) > * {
+    flex-shrink: 0;
+  }
+  .room .result-panel {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-height: 55dvh;
+    border-radius: 1rem 1rem 0 0;
+  }
+  .room .result-panel.minimized {
+    top: var(--below-top);
+    right: var(--edge);
+    left: auto;
+    bottom: auto;
+    width: max-content;
+    max-width: calc(100vw - 6rem);
+    border-radius: 2rem;
+  }
+  .feed {
+    left: auto;
+    right: var(--edge);
+    top: var(--below-top);
+    max-width: 62vw;
+  }
+  .feed > div:not(:last-child) {
+    display: none;
+  }
+  .room:has(.my-vote, .result-panel) .feed {
+    top: 7.5rem;
+  }
+  .hint {
+    bottom: 27%;
+    top: auto;
+    max-width: 95vw;
+  }
+  .my-vote {
+    top: var(--below-top);
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .my-vote:has(~ .result-panel) {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  .room {
+    --edge: 0.35rem;
+    --below-top: 3.9rem;
+  }
+  .hint,
+  .feed {
+    display: none;
+  }
+  .my-vote {
+    top: var(--below-top);
+    left: auto;
+    right: var(--edge);
+    transform: none;
+  }
+}
+@media (max-width: 360px) {
+  .top .btn {
+    width: 1.9rem;
+    height: 2rem;
+  }
+  .top {
+    gap: 0.1rem;
   }
 }
 </style>

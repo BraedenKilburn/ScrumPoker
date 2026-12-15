@@ -33,13 +33,14 @@ export const ease = {
  * updaters that run each frame until they return false. With `still`
  * (reduced motion) a tween lands on its end state on the next frame.
  */
-export function createTimeline(still: boolean) {
+export function createTimeline(still: boolean, wake: () => void) {
   type Tween = { elapsed: number; step: (k: number) => void; seconds: number; done: () => void };
   const tweens = new Set<Tween>();
   const updaters = new Set<(dt: number) => boolean>();
 
   function tween(seconds: number, fn: (k: number) => void, curve = ease.inOutCubic) {
     return new Promise<void>((done) => {
+      wake();
       tweens.add({ elapsed: 0, seconds: still ? 0 : seconds, step: (k) => fn(curve(k)), done });
     });
   }
@@ -47,7 +48,7 @@ export function createTimeline(still: boolean) {
   function advance(dt: number) {
     for (const item of tweens) {
       item.elapsed += dt;
-      const k = item.elapsed >= item.seconds ? 1 : item.elapsed / item.seconds;
+      const k = still || item.elapsed >= item.seconds ? 1 : item.elapsed / item.seconds;
       item.step(k);
       if (k === 1) {
         tweens.delete(item);
@@ -60,7 +61,17 @@ export function createTimeline(still: boolean) {
   return {
     advance,
     tween,
-    eachFrame: (update: (dt: number) => boolean) => void updaters.add(update),
+    get active() {
+      return tweens.size + updaters.size > 0;
+    },
+    setStill(value: boolean) {
+      still = value;
+      wake();
+    },
+    eachFrame(update: (dt: number) => boolean) {
+      wake();
+      updaters.add(update);
+    },
   };
 }
 

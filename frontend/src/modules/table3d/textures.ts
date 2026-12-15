@@ -11,8 +11,6 @@ const INK = "#0a0a0a";
 
 const HUES: AvatarPalette[] = ["emerald", "amber", "red", "violet", "blue", "pink"];
 
-export type Badge = { kind: "voted" } | { kind: "value"; value: string };
-
 export type Palette = ReturnType<typeof readPalette>;
 
 /**
@@ -220,37 +218,6 @@ export function createTextures(palette: Palette, anisotropy: number) {
     });
   }
 
-  function badge(state: Badge, deck: readonly string[]) {
-    const fill = state.kind === "value" ? toneOf(state.value, deck) : "";
-    const key = state.kind === "value" ? `value:${fill}:${state.value}` : state.kind;
-    return cached(`badge:${key}`, () => {
-      const { canvas, g } = makeCanvas(128, 128);
-      g.beginPath();
-      g.arc(64, 64, 56, 0, Math.PI * 2);
-      if (state.kind === "voted") {
-        g.fillStyle = palette.hues.emerald;
-        g.fill();
-        g.strokeStyle = INK;
-        g.lineWidth = 12;
-        g.lineCap = "round";
-        g.lineJoin = "round";
-        g.beginPath();
-        g.moveTo(38, 66);
-        g.lineTo(56, 84);
-        g.lineTo(92, 46);
-        g.stroke();
-      } else {
-        g.fillStyle = fill;
-        g.fill();
-        g.fillStyle = INK;
-        const size = state.value.length >= 3 ? 36 : state.value.length === 2 ? 50 : 62;
-        g.font = `800 ${size}px ${FONT}`;
-        g.fillText(state.value, 64, 68);
-      }
-      return canvas;
-    });
-  }
-
   function emoji(value: string) {
     return cached(`emoji:${value}`, () => {
       const { canvas, g } = makeCanvas(128, 128);
@@ -281,11 +248,11 @@ export function createTextures(palette: Palette, anisotropy: number) {
     return cached(`felt:${roomId}`, () => {
       const { canvas, g } = makeCanvas(1024, 1024);
       const { emerald } = palette.hues;
-      g.fillStyle = "#17191f";
+      g.fillStyle = "#10262c";
       g.fillRect(0, 0, 1024, 1024);
       const light = g.createRadialGradient(512, 512, 0, 512, 512, 512);
-      light.addColorStop(0, "rgba(59,130,246,.30)");
-      light.addColorStop(0.65, "rgba(59,130,246,.04)");
+      light.addColorStop(0, "rgba(44,170,153,.24)");
+      light.addColorStop(0.65, "rgba(32,135,134,.08)");
       light.addColorStop(1, "rgba(0,0,0,.4)");
       g.fillStyle = light;
       g.fillRect(0, 0, 1024, 1024);
@@ -345,7 +312,6 @@ export function createTextures(palette: Palette, anisotropy: number) {
 
   return {
     avatar,
-    badge,
     cardBack,
     cardFront,
     dispose,

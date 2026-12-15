@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from "vue";
+import { useRoute } from "vue-router";
 import { holdAppearance } from "@/composables/useAppearance";
 import { createTableScene, type TableScene } from "@/modules/table3d/scene";
 
@@ -10,6 +11,7 @@ import { createTableScene, type TableScene } from "@/modules/table3d/scene";
  */
 const FONT_WAIT_MS = 2500;
 
+const route = useRoute();
 const canvas = useTemplateRef("canvas");
 const scene = shallowRef<TableScene | null>(null);
 const unsupported = ref(false);
@@ -48,21 +50,31 @@ onBeforeUnmount(() => {
     <canvas
       ref="canvas"
       class="table-canvas"
-      aria-label="3D poker table. Use the card buttons, number keys, or click cards to vote."
+      aria-label="3D poker table. Use the card buttons, tap a card, or drag it onto the felt to vote."
     />
 
     <RouterView v-if="scene" v-slot="{ Component }">
       <Transition name="table-view">
-        <component :is="Component" :scene="scene" />
+        <component :is="Component" :key="String(route.params.id)" :scene="scene" />
       </Transition>
     </RouterView>
 
     <Transition name="table-loading">
       <div v-if="!scene" class="table-loading">
         <p v-if="unsupported" class="no-webgl">
-          This 3D table needs WebGL, which this browser has turned off. Try another browser, enable
-          hardware acceleration, or
-          <RouterLink :to="{ name: 'Home' }">use the classic table</RouterLink>.
+          The 3D table could not start WebGL. Try another browser, enable hardware acceleration, or
+          <RouterLink
+            :to="
+              route.params.id || route.query.room
+                ? {
+                    name: 'Room',
+                    params: { id: String(route.params.id || route.query.room) },
+                    query: route.query,
+                  }
+                : { name: 'Home' }
+            "
+            >use the classic table</RouterLink
+          >.
         </p>
         <div v-else role="status">
           <div class="deal" aria-hidden="true"><i /><i /><i /></div>

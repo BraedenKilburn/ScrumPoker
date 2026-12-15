@@ -1,4 +1,5 @@
-import { computed, ref } from "vue";
+import { roomLifetime } from "./roomLifetime";
+import { computed, ref, inject, hasInjectionContext, onScopeDispose } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { useToast } from "primevue/usetoast";
@@ -19,17 +20,35 @@ import { useSoundCues } from "@/composables/useSoundCues";
 import type { useVoteInput } from "@/composables/useVoteInput";
 import { useRootStore } from "@/stores/root";
 
+type SessionOptions = {
+  notificationBrowser?: NotificationBrowser;
+  homeRoute?: string;
+  onNotice?: (detail: string) => void;
+};
+
 export function useRoomSession(
   id: string,
-  options: {
-    notificationBrowser?: NotificationBrowser;
-    /** Where leaving (or losing) the room lands. Defaults to Home. */
-    homeRoute?: string;
-    /** Shows room notices in place of info toasts. Errors always toast. */
-    onNotice?: (detail: string) => void;
-  } = {},
-) {
-  const homeRoute = { name: options.homeRoute ?? "Home" };
+  options: SessionOptions = {},
+): ReturnType<typeof createSession> {
+  const owner = hasInjectionContext() ? inject(roomLifetime, null) : null;
+  if (!owner) return createSession(id, options);
+  const session = owner.open(id, () => createSession(id, options));
+  onScopeDispose(session.attachView(options));
+  return session;
+}
+
+function createSession(id: string, options: SessionOptions) {
+  const homeRoute = () => ({ name: options.homeRoute ?? "Home" });
+  function attachView(view: SessionOptions) {
+    options = view;
+    return () => {
+      if (options !== view) return;
+      options = {};
+      input?.dispose();
+      input = undefined;
+      adminSheetOpen.value = false;
+    };
+  }
   const toast = useToast();
   const router = useRouter();
   const route = useRoute();
@@ -131,7 +150,7 @@ export function useRoomSession(
 
   if (!roomId.value) {
     addNotification("No room ID provided");
-    router.push(homeRoute);
+    router.push(homeRoute());
   }
 
   if (!isMissingUsername.value) connect();
@@ -232,11 +251,11 @@ export function useRoomSession(
           "Removed from Room",
           `You were removed from the room by ${msg.data.removedBy}`,
         );
-        router.push(homeRoute);
+        router.push(homeRoute());
         break;
       case "roomClosed":
         addErrorNotification("Room Closed", msg.data.reason);
-        router.push(homeRoute);
+        router.push(homeRoute());
         break;
       case "notification":
         addNotification(msg.data.details);
@@ -341,7 +360,7 @@ export function useRoomSession(
   }
 
   function leaveRoom() {
-    router.push(homeRoute);
+    router.push(homeRoute());
   }
 
   function changeDeck(deck: DeckId) {
@@ -360,6 +379,7 @@ export function useRoomSession(
   }
 
   return {
+    attachView,
     notificationsEnabled: notifications.notificationsEnabled,
     notificationsUnavailable: notifications.notificationsUnavailable,
     notificationDescription: notifications.notificationDescription,

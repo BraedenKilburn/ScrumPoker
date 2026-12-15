@@ -85,3 +85,10 @@ export function useSoundCues() {
     playNewRoundCue,
   };
 }
+
+/** Table foley shares the user's opt-in and the existing audio context. */
+export function tableAudio() {
+  if (!soundCuesEnabled.value || document.hidden || localStorage.getItem(soundCuesKey) !== "true")
+    return null;
+  return getContext();
+}
