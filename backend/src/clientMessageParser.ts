@@ -69,7 +69,15 @@ export function parseClientMessage(raw: string): ParseResult {
       const emoji = data?.emoji;
       if (!isReactionEmoji(emoji)) return invalid("sendReaction requires a known reaction");
 
-      return valid({ type: "sendReaction", data: { emoji } });
+      const target = data?.target;
+      if (target !== undefined && !isNonEmptyString(target)) {
+        return invalid("sendReaction target must be a member's name");
+      }
+
+      return valid({
+        type: "sendReaction",
+        data: { emoji, ...(target !== undefined && { target }) },
+      });
     }
 
     case "changeDeck": {

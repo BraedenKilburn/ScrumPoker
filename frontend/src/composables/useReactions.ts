@@ -6,6 +6,10 @@ export type RoomReaction = {
   id: number;
   emoji: ReactionEmoji;
   who: string;
+  /** The sender's username, where `who` is how they read in the feed. */
+  from: string;
+  /** The member it was thrown at; absent when it went to the whole room. */
+  target?: string;
   x: number;
 };
 
@@ -25,7 +29,7 @@ const MAX_VISIBLE_BURSTS = 12;
 export function useReactions(session: {
   username: Ref<string>;
   connectionStatus: Ref<ConnectionStatus>;
-  sendReaction: (emoji: ReactionEmoji) => void;
+  sendReaction: (emoji: ReactionEmoji, target?: string) => void;
 }) {
   const reactionBursts = ref<RoomReaction[]>([]);
   const reactionFeed = ref<RoomReaction[]>([]);
@@ -64,13 +68,15 @@ export function useReactions(session: {
     }, delay);
   }
 
-  function show(emoji: ReactionEmoji, reactingUsername: string) {
+  function show(emoji: ReactionEmoji, reactingUsername: string, target?: string) {
     const PADDING_PERCENTAGE = 10;
 
     const reaction: RoomReaction = {
       id: ++nextReactionId,
       emoji,
       who: reactingUsername === session.username.value ? "You" : reactingUsername,
+      from: reactingUsername,
+      target,
       x: PADDING_PERCENTAGE + Math.random() * (100 - 2 * PADDING_PERCENTAGE),
     };
 
@@ -85,9 +91,9 @@ export function useReactions(session: {
     }, FEED_LIFETIME_MS);
   }
 
-  function sendReaction(emoji: ReactionEmoji) {
+  function sendReaction(emoji: ReactionEmoji, target?: string) {
     if (!canReact.value) return;
-    session.sendReaction(emoji);
+    session.sendReaction(emoji, target);
   }
 
   function dispose() {

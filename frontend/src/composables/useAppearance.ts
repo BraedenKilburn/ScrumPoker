@@ -69,6 +69,10 @@ const unbootedCommit = (next: ThemePreference) => {
   themePreference.value = next;
 };
 let commitPreference = unbootedCommit;
+// A view that only exists in one appearance (the 3D table) holds it while
+// on screen; the preference underneath is untouched.
+let heldAppearance: Appearance | null = null;
+let reapply = () => {};
 
 function applyAppearance(root: AppearanceRoot, next: Appearance) {
   appearance.value = next;
@@ -126,7 +130,11 @@ export function bootAppearance(browser: AppearanceBrowser = defaultBrowser()): (
   const { storage, storageEvents, matchMedia, root } = browser;
   const osDarkQuery = matchMedia(OS_DARK_QUERY);
   const apply = (systemPrefersDark: boolean) =>
-    applyAppearance(root, resolveAppearance(themePreference.value, systemPrefersDark));
+    applyAppearance(
+      root,
+      heldAppearance ?? resolveAppearance(themePreference.value, systemPrefersDark),
+    );
+  reapply = () => apply(osDarkQuery.matches);
 
   // A preference change from anywhere — this tab or another — lands here.
   const takePreference = (next: ThemePreference) => {
@@ -155,6 +163,17 @@ export function bootAppearance(browser: AppearanceBrowser = defaultBrowser()): (
     osDarkQuery.removeEventListener("change", onChange);
     storageEvents.removeEventListener("storage", onStorage);
     commitPreference = unbootedCommit;
+    reapply = () => {};
+  };
+}
+
+/** Show `next` whatever the preference says, until the returned release is called. */
+export function holdAppearance(next: Appearance): () => void {
+  heldAppearance = next;
+  reapply();
+  return () => {
+    heldAppearance = null;
+    reapply();
   };
 }
 

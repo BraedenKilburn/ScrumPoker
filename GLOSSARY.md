@@ -3,6 +3,21 @@
 Glossary of domain terms. Grown lazily: a term is added when a piece of
 work actually resolves it (see `docs/agents/domain.md`), not speculatively.
 
+## 3D table
+
+The frontend under `/3d`: a lobby and a room drawn around one poker table.
+It is a second way to look at the same rooms, not a second kind of room —
+members at the 3D table and in the classic view share rosters, rounds and
+reactions. It has one [Appearance](#appearance), dark, and holds it while
+on screen without touching the [Theme preference](#theme-preference).
+
+## Reaction
+
+A live emoji from one member to the room, never part of a
+[Snapshot](#snapshot). It may name a **target**: the member it is thrown
+at. The server keeps a target only while that name is on the roster;
+otherwise the reaction still goes out, aimed at nobody.
+
 ## Room alert
 
 A personal cue that a new round has started or votes have been revealed.

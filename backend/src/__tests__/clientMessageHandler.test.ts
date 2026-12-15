@@ -493,6 +493,34 @@ describe("clientMessageHandler", () => {
       ]);
     });
 
+    test("a target in the room is broadcast with the reaction", () => {
+      const { calls, send, voter } = setup();
+
+      send(voter, { type: "sendReaction", data: { emoji: "🎉", target: "watcher" } });
+
+      expect(calls).toEqual([
+        {
+          to: "room",
+          roomId: "room1",
+          msg: { type: "reaction", data: { username: "voter", emoji: "🎉", target: "watcher" } },
+        },
+      ]);
+    });
+
+    test("a target who is not a member is dropped; the reaction still goes out", () => {
+      const { calls, send, voter } = setup();
+
+      send(voter, { type: "sendReaction", data: { emoji: "🎉", target: "stranger" } });
+
+      expect(calls).toEqual([
+        {
+          to: "room",
+          roomId: "room1",
+          msg: { type: "reaction", data: { username: "voter", emoji: "🎉" } },
+        },
+      ]);
+    });
+
     test("a burst beyond the bucket gets a rate-limit reply, not a broadcast", () => {
       const { calls, send, voter } = setup();
 

@@ -11,6 +11,11 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // Keep the engine cacheable across table edits. Three ships its
+          // scene primitives separately from the WebGL renderer and controls.
+          if (id.includes("/node_modules/three/")) {
+            return id.endsWith("/build/three.core.js") ? "three-core" : "three-webgl";
+          }
           if (
             id.includes("node_modules/vue") ||
             id.includes("node_modules/@vue") ||

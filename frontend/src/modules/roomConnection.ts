@@ -63,7 +63,7 @@ export interface RoomConnection {
   unlockVotes(): void;
   clearVotes(): void;
   changeDeck(deck: DeckId): void;
-  sendReaction(emoji: ReactionEmoji): void;
+  sendReaction(emoji: ReactionEmoji, target?: string): void;
   transferAdmin(newAdmin: string): void;
   removeParticipant(participant: string): void;
   /** Close intentionally: no grace-period reconnect, sends the "User left room" reason. */
@@ -195,7 +195,8 @@ export function createRoomConnection(config: RoomConnectionConfig): RoomConnecti
     unlockVotes: () => send({ type: "unlockVotes" }),
     clearVotes: () => send({ type: "clearVotes" }),
     changeDeck: (deck) => send({ type: "changeDeck", data: { deck } }),
-    sendReaction: (emoji) => send({ type: "sendReaction", data: { emoji } }),
+    sendReaction: (emoji, target) =>
+      send({ type: "sendReaction", data: { emoji, ...(target ? { target } : {}) } }),
     transferAdmin: (newAdmin) => send({ type: "transferAdmin", data: { newAdmin } }),
     removeParticipant: (participant) => send({ type: "removeParticipant", data: { participant } }),
     disconnect: () => {

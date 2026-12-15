@@ -1,9 +1,13 @@
 import type { AsyncComponentLoader } from "vue";
 import type { RouteRecordRaw } from "vue-router";
+import { useRootStore } from "@/stores/root";
 import HomeView from "@/views/HomeView.vue";
 
 const roomView: AsyncComponentLoader = () => import("@/views/RoomView.vue");
 const deckChooserView: AsyncComponentLoader = () => import("@/views/DeckChooserView.vue");
+const table3DView: AsyncComponentLoader = () => import("@/views/Table3DView.vue");
+const table3DLobby: AsyncComponentLoader = () => import("@/views/Table3DLobby.vue");
+const table3DRoom: AsyncComponentLoader = () => import("@/views/Table3DRoom.vue");
 const NotFoundView: AsyncComponentLoader = () => import("@/views/NotFoundView.vue");
 
 const intentEvents = ["pointerdown", "keydown"] as const;
@@ -41,12 +45,36 @@ const routes: RouteRecordRaw[] = [
     name: "Room",
     component: roomView,
     props: true,
+    meta: { fullScreen: true },
   },
   {
     path: "/room/:id/deck",
     name: "DeckChooser",
     component: deckChooserView,
     props: true,
+  },
+  {
+    // The 3D frontend: the same rooms and backend as the routes above,
+    // under one canvas that stays up between its lobby and its room.
+    path: "/3d",
+    component: table3DView,
+    meta: { fullScreen: true },
+    children: [
+      { path: "", name: "Table3DLobby", component: table3DLobby },
+      {
+        path: "room/:id",
+        name: "Table3DRoom",
+        component: table3DRoom,
+        props: true,
+        // A shared link or a refresh arrives without a confirmed name:
+        // the lobby asks for it with the room already filled in.
+        beforeEnter: ({ params, query }) =>
+          !!useRootStore().username || {
+            name: "Table3DLobby",
+            query: { ...query, room: params.id },
+          },
+      },
+    ],
   },
   {
     path: "/:pathMatch(.*)*",

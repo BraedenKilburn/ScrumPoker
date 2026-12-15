@@ -1,6 +1,8 @@
+import { createRoomLifetime } from "../roomLifetime";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { CloseReason } from "@shared/types";
+import { useVoteInput } from "../useVoteInput";
 import { FakeSocket } from "@/testing/fakeSocket";
 
 const { route, router, toast } = vi.hoisted(() => ({
@@ -550,4 +552,201 @@ it("respects Sound being disabled in another tab before a foreground cue", async
   await settleNotifications();
   expect(audioStarts).toEqual([]);
   session.teardownRoomSession();
+});
+
+describe("useRoomSession hosted by another frontend", () => {
+  function hosted() {
+    const notices: string[] = [];
+    useRootStore().setUsername("alice");
+    const session = useRoomSession("room1", {
+      homeRoute: "Table3DLobby",
+      onNotice: (detail) => notices.push(detail),
+    });
+    const socket = FakeSocket.instances.at(-1)!;
+    socket.emitOpen();
+    return { session, socket, notices };
+  }
+
+  it("hands room notices to the host instead of toasting them", () => {
+    const { socket, notices } = hosted();
+
+    socket.emitMessage({ type: "userJoined", data: { username: "bob", role: "voter" } });
+
+    expect(notices).toEqual(["bob joined the room"]);
+    expect(toast.add).not.toHaveBeenCalled();
+  });
+
+  it("still toasts errors, and goes to the host's home when the room closes", () => {
+    const { socket, notices } = hosted();
+
+    socket.emitMessage({ type: "roomClosed", data: { reason: "The admin left" } });
+
+    expect(notices).toEqual([]);
+    expect(toast.add).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: "error", detail: "The admin left" }),
+    );
+    expect(router.push).toHaveBeenCalledWith({ name: "Table3DLobby" });
+  });
+
+  it("sends a reaction's target and keeps it on the ones that arrive", () => {
+    const { session, socket } = hosted();
+
+    session.sendReaction("🎉", "bob");
+    expect(sentOfType(socket, "sendReaction")).toEqual([
+      { type: "sendReaction", data: { emoji: "🎉", target: "bob" } },
+    ]);
+
+    socket.emitMessage({
+      type: "reaction",
+      data: { username: "bob", emoji: "🤔", target: "alice" },
+    });
+    expect(session.reactionBursts.value).toEqual([
+      expect.objectContaining({ from: "bob", emoji: "🤔", target: "alice" }),
+    ]);
+    session.teardownRoomSession();
+  });
+});
+
+describe("table vote input", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    return () => vi.useRealTimers();
+  });
+
+  it("submits a pending vote before revealing, without a later duplicate", () => {
+    const { session, socket } = joinedRoom("admin", { admin: null, voter: "?" });
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
+    session.toggleVoteVisibility();
+    expect(socket.sent.map((raw) => JSON.parse(raw))).toEqual([
+      { type: "submitVote", data: { vote: "1", round: 0 } },
+      { type: "revealVotes" },
+    ]);
+    vi.advanceTimersByTime(800);
+    expect(socket.sent).toHaveLength(2);
+  });
+
+  it("checks for votes after resolving a pending withdrawal", () => {
+    const { session, socket } = joinedRoom("admin", { admin: "1" });
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
+    session.toggleVoteVisibility();
+    expect(session.hasVotes.value).toBe(false);
+    expect(sentOfType(socket, "revealVotes")).toEqual([]);
+  });
+
+  it("lets a click supersede an unfinished number", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null });
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
+    session.vote("8");
+    vi.advanceTimersByTime(800);
+    expect(sentOfType(socket, "submitVote").map(({ data }) => data.vote)).toEqual(["8"]);
+  });
+
+  it("commits a single digit after a pause and a complete number immediately", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null });
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
+    expect(socket.sent).toHaveLength(0);
+    vi.advanceTimersByTime(800);
+    input.typeKey("1");
+    input.typeKey("3");
+    expect(sentOfType(socket, "submitVote").map(({ data }) => data.vote)).toEqual(["1", "13"]);
+  });
+
+  it("drops pending digits across resets, deck changes and teardown", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null });
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
+    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin", round: 1 } });
+    vi.advanceTimersByTime(800);
+    input.typeKey("1");
+    socket.emitMessage({ type: "deckChanged", data: { deck: "linear", round: 2 } });
+    vi.advanceTimersByTime(800);
+    input.typeKey("1");
+    session.teardownRoomSession();
+    expect(input.pending.value).toBe("");
+    vi.advanceTimersByTime(800);
+    expect(sentOfType(socket, "submitVote")).toEqual([]);
+  });
+
+  it("lets a new admin unlock without submitting a pre-lock digit", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null, admin: "?" });
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
+    socket.emitMessage({ type: "voteLockStatus", data: { locked: true } });
+    socket.emitMessage({ type: "adminTransferred", data: { newAdmin: "voter" } });
+    expect(session.isAdmin.value).toBe(true);
+    expect(session.canVote.value).toBe(false);
+    session.toggleVoteLock();
+    expect(sentOfType(socket, "unlockVotes")).toHaveLength(1);
+    socket.emitMessage({ type: "voteLockStatus", data: { locked: false } });
+    vi.advanceTimersByTime(800);
+    expect(sentOfType(socket, "submitVote")).toEqual([]);
+    expect(session.canVote.value).toBe(true);
+  });
+
+  it("allows changes and withdrawals after reveal until locked", () => {
+    const { session, socket } = joinedRoom("voter", { voter: "5" });
+    socket.emitMessage({
+      type: "voteStatus",
+      data: { votes: { voter: "5" }, revealed: true, round: 0 },
+    });
+    expect(session.canVote.value).toBe(true);
+    session.vote("8");
+    session.vote("8");
+    socket.emitMessage({ type: "voteLockStatus", data: { locked: true } });
+    session.vote("3");
+    expect(sentOfType(socket, "submitVote").map(({ data }) => data.vote)).toEqual(["8", undefined]);
+  });
+});
+
+describe("participant management", () => {
+  it.each(["voter", "spectator"])(
+    "can remove or promote a %s until admin rights transfer",
+    (role) => {
+      const { session, socket } = joinedRoom("admin", { admin: null });
+      for (const username of ["Bob", "Chris"]) {
+        socket.emitMessage({ type: "userJoined", data: { username, role } });
+      }
+      session.handleRemoveParticipant("admin");
+      session.makeAdmin("admin");
+      session.handleRemoveParticipant("Bob");
+      socket.emitMessage({
+        type: "participantRemoved",
+        data: { participant: "Bob", removedBy: "admin" },
+      });
+      session.makeAdmin("Chris");
+      socket.emitMessage({ type: "adminTransferred", data: { newAdmin: "Chris" } });
+      expect(session.isAdmin.value).toBe(false);
+      session.handleRemoveParticipant("Chris");
+      session.makeAdmin("admin");
+      expect(socket.sent.map((frame) => JSON.parse(frame))).toEqual([
+        { type: "removeParticipant", data: { participant: "Bob" } },
+        { type: "transferAdmin", data: { newAdmin: "Chris" } },
+      ]);
+    },
+  );
+});
+
+it("shares a live vote, role and socket across renderers until leaving the room", () => {
+  const owner = createRoomLifetime();
+  const session = owner.open("room1", () => joinedRoom("admin", { admin: null }).session);
+  const socket = FakeSocket.instances[0];
+  session.vote("5");
+  owner.leaveUnless("ROOM1");
+  const next = owner.open("room1", () => useRoomSession("room1"));
+  expect(FakeSocket.instances).toHaveLength(1);
+  expect(socket.closedWith).toBeNull();
+  expect(next.pointEstimate.value).toBe("5");
+  expect(next.isAdmin.value).toBe(true);
+  const notice = vi.fn();
+  const detach = next.attachView({ onNotice: notice });
+  socket.emitMessage({ type: "userJoined", data: { username: "Bo", role: "voter" } });
+  expect(notice).toHaveBeenCalledWith("Bo joined the room");
+  detach();
+  owner.leaveUnless("another");
+  expect(socket.closedWith).not.toBeNull();
+  expect(useRootStore().username).toBeFalsy();
 });

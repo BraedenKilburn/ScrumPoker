@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   THEME_COLOR,
   bootAppearance,
+  holdAppearance,
   resolveAppearance,
   useAppearance,
   type StorageEventLike,
@@ -190,6 +191,22 @@ describe("appearance", () => {
     expect(browser.root.style.colorScheme).toBe("light");
     expect(browser.root.themeColor.content).toBe(THEME_COLOR.light);
     expect(useAppearance().appearance.value).toBe("light");
+  });
+
+  it("holds one appearance over the preference and the OS until released", () => {
+    const browser = fakeBrowser({ stored: "light", osDark: false });
+    dispose = bootAppearance(browser);
+
+    const release = holdAppearance("dark");
+    expect(browser.root.classes.has("p-dark")).toBe(true);
+    expect(useAppearance().themePreference.value).toBe("light");
+
+    useAppearance().setThemePreference("system");
+    browser.query.change(false);
+    expect(browser.root.classes.has("p-dark")).toBe(true);
+
+    release();
+    expect(browser.root.classes.has("p-dark")).toBe(false);
   });
 
   it("ignores the OS flipping when a stored preference overrides it", () => {

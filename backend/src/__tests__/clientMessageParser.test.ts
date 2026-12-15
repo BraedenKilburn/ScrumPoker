@@ -132,6 +132,23 @@ describe("parseClientMessage", () => {
       });
     });
 
+    test("accepts a target", () => {
+      expect(accepted({ type: "sendReaction", data: { emoji: "👍", target: "alice" } })).toEqual({
+        type: "sendReaction",
+        data: { emoji: "👍", target: "alice" },
+      });
+    });
+
+    test.each([
+      ["an empty name", ""],
+      ["a number", 1],
+      ["null", null],
+    ])("rejects a target that is %s", (_label, target) => {
+      expect(rejection({ type: "sendReaction", data: { emoji: "👍", target } })).toBe(
+        "sendReaction target must be a member's name",
+      );
+    });
+
     test.each([
       ["an emoji outside the allowlist", "🔥"],
       ["a non-emoji string", "hello"],

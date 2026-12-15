@@ -1,4 +1,5 @@
-import { computed, ref } from "vue";
+import { roomLifetime } from "./roomLifetime";
+import { computed, ref, inject, hasInjectionContext, onScopeDispose } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { useToast } from "primevue/usetoast";
@@ -16,12 +17,38 @@ import { useReactions } from "@/composables/useReactions";
 import { useRoomNotifications } from "@/composables/useRoomNotifications";
 import type { NotificationBrowser } from "@/modules/notificationBrowser";
 import { useSoundCues } from "@/composables/useSoundCues";
+import type { useVoteInput } from "@/composables/useVoteInput";
 import { useRootStore } from "@/stores/root";
+
+type SessionOptions = {
+  notificationBrowser?: NotificationBrowser;
+  homeRoute?: string;
+  onNotice?: (detail: string) => void;
+};
 
 export function useRoomSession(
   id: string,
-  options: { notificationBrowser?: NotificationBrowser } = {},
-) {
+  options: SessionOptions = {},
+): ReturnType<typeof createSession> {
+  const owner = hasInjectionContext() ? inject(roomLifetime, null) : null;
+  if (!owner) return createSession(id, options);
+  const session = owner.open(id, () => createSession(id, options));
+  onScopeDispose(session.attachView(options));
+  return session;
+}
+
+function createSession(id: string, options: SessionOptions) {
+  const homeRoute = () => ({ name: options.homeRoute ?? "Home" });
+  function attachView(view: SessionOptions) {
+    options = view;
+    return () => {
+      if (options !== view) return;
+      options = {};
+      input?.dispose();
+      input = undefined;
+      adminSheetOpen.value = false;
+    };
+  }
   const toast = useToast();
   const router = useRouter();
   const route = useRoute();
@@ -47,7 +74,7 @@ export function useRoomSession(
   const reactions = useReactions({
     username,
     connectionStatus,
-    sendReaction: (emoji) => connection?.sendReaction(emoji),
+    sendReaction: (emoji, target) => connection?.sendReaction(emoji, target),
   });
 
   const socketUrl = import.meta.env.VITE_SOCKET_URL;
@@ -96,6 +123,16 @@ export function useRoomSession(
 
   const isConnected = computed(() => connectionStatus.value === "connected");
 
+  const canVote = computed(
+    () => room.isVoter.value && isConnected.value && !room.votesLocked.value,
+  );
+  // Only the 3D route imports the keyboard handler and its card parsing rules.
+  // The session still owns its lifetime and cancels it on room transitions.
+  let input: ReturnType<typeof useVoteInput> | undefined;
+  function enableVoteInput(create: typeof useVoteInput) {
+    return (input ??= create({ canVote, points: room.points, vote }));
+  }
+
   // Idempotent: a double submit of the join form must not open a second
   // connection — the server would refuse it as a taken name and the first
   // one would leak, still holding the name in the room.
@@ -113,12 +150,13 @@ export function useRoomSession(
 
   if (!roomId.value) {
     addNotification("No room ID provided");
-    router.push({ name: "Home" });
+    router.push(homeRoute());
   }
 
   if (!isMissingUsername.value) connect();
 
   function addNotification(detail: string) {
+    if (options.onNotice) return options.onNotice(detail);
     toast.add({ severity: "info", summary: "Notification", detail, life: 3000 });
   }
 
@@ -149,18 +187,20 @@ export function useRoomSession(
   function handleWebSocketMessage(msg: ServerMessage) {
     switch (msg.type) {
       case "joinRoomSuccess":
+        input?.cancel();
         reactions.clearRateLimit();
         room.adoptSnapshot(msg.data);
         followDeck(msg.data.deck);
         break;
       case "deckChanged":
+        input?.cancel();
         room.deckChanged(msg.data.deck, msg.data.round);
         followDeck(msg.data.deck);
         notifications.newRound(msg.event);
         addNotification(`Deck changed to ${decks[msg.data.deck].label} — votes were reset`);
         break;
       case "reaction":
-        reactions.show(msg.data.emoji, msg.data.username);
+        reactions.show(msg.data.emoji, msg.data.username, msg.data.target);
         break;
       case "reactionRateLimited":
         reactions.applyRateLimit(msg.data.retryAfterMs);
@@ -188,9 +228,11 @@ export function useRoomSession(
         room.ownVoteConfirmed(msg.data.vote, msg.data.round);
         break;
       case "voteStatus":
+        input?.cancel();
         if (room.adoptVoteSnapshot(msg.data)) notifications.reveal(msg.event);
         break;
       case "votesCleared":
+        input?.cancel();
         // Our own clear's echo is acknowledged silently — no cue replay.
         if (room.roundCleared(msg.data.clearedBy, msg.data.round))
           notifications.newRound(msg.event);
@@ -209,11 +251,11 @@ export function useRoomSession(
           "Removed from Room",
           `You were removed from the room by ${msg.data.removedBy}`,
         );
-        router.push({ name: "Home" });
+        router.push(homeRoute());
         break;
       case "roomClosed":
         addErrorNotification("Room Closed", msg.data.reason);
-        router.push({ name: "Home" });
+        router.push(homeRoute());
         break;
       case "notification":
         addNotification(msg.data.details);
@@ -252,30 +294,40 @@ export function useRoomSession(
   // live: a send while reconnecting goes nowhere, and an optimistic change
   // would linger on screen until the next Snapshot.
   function toggleVoteVisibility() {
-    if (!isConnected.value) return;
-    if (room.votesVisible.value) connection?.hideVotes();
-    else connection?.revealVotes();
+    if (!isConnected.value || !room.isAdmin.value) return;
+    if (room.votesVisible.value) return connection?.hideVotes();
+    // Submit an unfinished single-digit vote before the reveal on the same socket.
+    // Playing the same card can also withdraw the only vote.
+    input?.flush();
+    if (room.hasVotes.value) connection?.revealVotes();
   }
 
   function toggleVoteLock() {
+    input?.cancel();
     if (!isConnected.value) return;
     if (room.votesLocked.value) connection?.unlockVotes();
     else connection?.lockVotes();
   }
 
   function vote(point: string) {
+    input?.cancel();
     if (!isConnected.value) return;
+    const previous = room.ownVote.value;
     const cast = room.castOwnVote(point);
+    if (cast && previous)
+      options.onNotice?.(cast.vote ? "You changed your vote" : "You withdrew your vote");
     if (cast) connection?.submitVote(cast);
   }
 
   function clearMyVote() {
+    input?.cancel();
     if (!isConnected.value) return;
     const cast = room.withdrawOwnVote();
     if (cast) connection?.submitVote(cast);
   }
 
   function clearAllVotes() {
+    input?.cancel();
     if (!isConnected.value) return;
     connection?.clearVotes();
   }
@@ -308,7 +360,7 @@ export function useRoomSession(
   }
 
   function leaveRoom() {
-    router.push({ name: "Home" });
+    router.push(homeRoute());
   }
 
   function changeDeck(deck: DeckId) {
@@ -317,6 +369,7 @@ export function useRoomSession(
   }
 
   function teardownRoomSession() {
+    input?.dispose();
     reactions.dispose();
     notifications.dispose();
     connection?.disconnect();
@@ -326,6 +379,7 @@ export function useRoomSession(
   }
 
   return {
+    attachView,
     notificationsEnabled: notifications.notificationsEnabled,
     notificationsUnavailable: notifications.notificationsUnavailable,
     notificationDescription: notifications.notificationDescription,
@@ -333,6 +387,8 @@ export function useRoomSession(
     adminSheetOpen,
     avatarModel,
     canReact: reactions.canReact,
+    canVote,
+    enableVoteInput,
     connectionStatus,
     copiedRoomLink,
     deck: room.deck,
@@ -343,6 +399,8 @@ export function useRoomSession(
     isMissingUsername,
     isSpectator: room.isSpectator,
     isVoter: room.isVoter,
+    adminUsername: room.adminUsername,
+    username,
     joinAsSpectator,
     members: room.members,
     pointEstimate: room.ownVote,

@@ -2,7 +2,6 @@
 import { computed, ref } from "vue";
 import PMessage from "primevue/message";
 import VDialog from "primevue/dialog";
-import { onBeforeRouteLeave } from "vue-router";
 import type { DeckId, ParticipantRole } from "@shared/types";
 import spadeUrl from "@/assets/spade.svg";
 import AvatarChooser from "@/components/AvatarChooser.vue";
@@ -75,7 +74,6 @@ const {
   makeAdmin,
   sendReaction,
   startNewRound,
-  teardownRoomSession,
   toggleSoundCues,
   toggleVoteLock,
   toggleVoteVisibility,
@@ -96,10 +94,6 @@ function handleDeckConfirm(newDeck: DeckId) {
   if (isAdmin.value && newDeck !== deck.value) changeDeck(newDeck);
   settingsOpen.value = false;
 }
-
-onBeforeRouteLeave(() => {
-  teardownRoomSession();
-});
 </script>
 
 <template>
@@ -320,7 +314,13 @@ onBeforeRouteLeave(() => {
       @toggle-sound="toggleSoundCues"
       @change-deck="handleDeckConfirm"
       @after-hide="settingsButton?.focus()"
-    />
+    >
+      <template #table-controls>
+        <RouterLink :to="{ name: 'Table3DRoom', params: { id: roomId }, query: $route.query }"
+          >Switch to 3D table →</RouterLink
+        >
+      </template>
+    </RoomSettingsDialog>
 
     <ParticipantManageSheet
       v-if="isAdmin"
