@@ -18,16 +18,20 @@ const emit = defineEmits<{
   removeParticipant: [name: string];
 }>();
 
-// One flat manageable list — spectators are marked with an eye but get the
-// same actions; role never gates room management.
-const manageableMembers = computed(() => [
-  ...props.members
-    .filter((member) => !member.isCurrentUser)
-    .map((member) => ({ ...member, isSpectator: false })),
-  ...(props.spectators ?? [])
-    .filter((spectator) => !spectator.isCurrentUser)
-    .map((spectator) => ({ ...spectator, isSpectator: true })),
-]);
+// The room orders revealed votes by rank. Keep action buttons in name order
+// so changing a vote never moves another participant under the pointer.
+const manageableMembers = computed(() =>
+  [
+    ...props.members
+      .filter((member) => !member.isCurrentUser)
+      .map((member) => ({ ...member, isSpectator: false })),
+    ...(props.spectators ?? [])
+      .filter((spectator) => !spectator.isCurrentUser)
+      .map((spectator) => ({ ...spectator, isSpectator: true })),
+  ].sort(
+    (a, b) => a.name.localeCompare(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+  ),
+);
 </script>
 
 <template>

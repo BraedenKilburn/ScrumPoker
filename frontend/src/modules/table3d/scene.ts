@@ -636,7 +636,13 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     for (const [name, card] of played) {
       const seat = seatOf(name);
       if (!seat) continue;
-      void fly(card, card.faceUp ? faceUpPose(seat) : slotPose(seat), 0.5, 0.2);
+      // Replacing an incoming flight cancels its landing, including the flip
+      // for a late vote. Let the replacement complete that landing instead.
+      if (card.flying && !card.faceUp && flipped) {
+        void land(card, seat, 0.5, 0.2, seat.isMe ? palette.hues.emerald : palette.hueOf(name));
+      } else {
+        void fly(card, card.faceUp ? faceUpPose(seat) : slotPose(seat), 0.5, 0.2);
+      }
     }
   }
 

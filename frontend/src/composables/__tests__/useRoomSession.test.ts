@@ -611,6 +611,26 @@ describe("table vote input", () => {
     return () => vi.useRealTimers();
   });
 
+  it("submits a pending vote before revealing, without a later duplicate", () => {
+    const { session, socket } = joinedRoom("admin", { admin: null, voter: "?" });
+    session.typeKey("1");
+    session.toggleVoteVisibility();
+    expect(socket.sent.map((raw) => JSON.parse(raw))).toEqual([
+      { type: "submitVote", data: { vote: "1", round: 0 } },
+      { type: "revealVotes" },
+    ]);
+    vi.advanceTimersByTime(800);
+    expect(socket.sent).toHaveLength(2);
+  });
+
+  it("checks for votes after resolving a pending withdrawal", () => {
+    const { session, socket } = joinedRoom("admin", { admin: "1" });
+    session.typeKey("1");
+    session.toggleVoteVisibility();
+    expect(session.hasVotes.value).toBe(false);
+    expect(sentOfType(socket, "revealVotes")).toEqual([]);
+  });
+
   it("lets a click supersede an unfinished number", () => {
     const { session, socket } = joinedRoom("voter", { voter: null });
     session.typeKey("1");

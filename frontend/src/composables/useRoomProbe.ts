@@ -5,7 +5,9 @@ import { checkRoom, type RoomCheck } from "@/modules/api";
 const DEBOUNCE_MS = 400;
 
 export function generateRoomId() {
-  return crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+  // The LAN dev server can run over HTTP, where randomUUID is unavailable.
+  const [id] = crypto.getRandomValues(new Uint32Array(1));
+  return id.toString(16).padStart(8, "0");
 }
 
 /**

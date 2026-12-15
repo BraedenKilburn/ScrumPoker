@@ -52,6 +52,31 @@ describe("participant management in settings", () => {
     expect(html).toContain('aria-label="Spectating"');
   });
 
+  it("keeps action targets in name order as revealed estimates change", async () => {
+    const voter = (name: string, point: string) => ({
+      name,
+      point,
+      isAdmin: false,
+      isCurrentUser: false,
+    });
+    for (const members of [
+      [voter("Zoe", "1"), voter("Ben", "5")],
+      [voter("Ben", "5"), voter("Zoe", "8")],
+    ]) {
+      const html = await renderToString(
+        h(ParticipantManageList, {
+          members,
+          spectators: [{ name: "Cara", isAdmin: false, isCurrentUser: false }],
+        }),
+      );
+      expect(html.match(/Make \w+ admin/g)).toEqual([
+        "Make Ben admin",
+        "Make Cara admin",
+        "Make Zoe admin",
+      ]);
+    }
+  });
+
   it("hides the entire section from non-admins", async () => {
     const html = await settings(false);
     expect(html).not.toContain("Manage participants");

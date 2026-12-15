@@ -39,7 +39,6 @@ const {
   canVote,
   pendingCard,
   typeKey,
-  playPending,
   cancelPending,
   connectionStatus,
   copiedRoomLink,
@@ -142,8 +141,13 @@ const allIn = computed(() => totalCount.value > 0 && votedCount.value === totalC
 
 watch(pendingCard, (card) => props.scene.highlightCard(card || null));
 
+const revealButton = useTemplateRef("revealButton");
+const canReveal = computed(
+  () => isConnected.value && (hasVotes.value || points.value.includes(pendingCard.value)),
+);
+
 function reveal() {
-  if (isAdmin.value && hasVotes.value && !votesVisible.value) toggleVoteVisibility();
+  if (isAdmin.value && !votesVisible.value) toggleVoteVisibility();
 }
 
 function newRound() {
@@ -242,11 +246,11 @@ function onKeydown(event: KeyboardEvent) {
   if ((event.target as Element | null)?.closest("input, textarea, select")) return;
   const key = event.key.toLowerCase();
   if (/^[\d?/]$/.test(key)) return typeKey(key);
-  // Count "1" before revealing, but never submit it ahead of a focused button.
-  if (key === "r" && isAdmin.value && !votesVisible.value) playPending();
-  else if (key !== "shift") cancelPending();
-  if (key === "r") reveal();
-  else if (key === "n") newRound();
+  if (key === "r") return reveal();
+  // Native activation will click Reveal, which also commits the pending vote.
+  if ((key === "enter" || key === " ") && event.target === revealButton.value) return;
+  if (key !== "shift") cancelPending();
+  if (key === "n") newRound();
   else if (key === "v") resetView();
   else if (key === "escape") helpOpen.value = false;
 }
@@ -305,11 +309,12 @@ onBeforeRouteLeave(() => {
         </button>
         <button
           v-if="!votesVisible"
+          ref="revealButton"
           class="btn btn-primary"
           :class="{ pulse: allIn }"
           type="button"
           aria-label="Reveal"
-          :disabled="!hasVotes || !isConnected"
+          :disabled="!canReveal"
           @click="reveal"
         >
           <EyeIcon class="pi" aria-hidden="true" />

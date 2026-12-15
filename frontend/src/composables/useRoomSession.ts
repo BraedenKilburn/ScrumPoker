@@ -270,9 +270,12 @@ export function useRoomSession(
   // live: a send while reconnecting goes nowhere, and an optimistic change
   // would linger on screen until the next Snapshot.
   function toggleVoteVisibility() {
-    if (!isConnected.value) return;
-    if (room.votesVisible.value) connection?.hideVotes();
-    else connection?.revealVotes();
+    if (!isConnected.value || !room.isAdmin.value) return;
+    if (room.votesVisible.value) return connection?.hideVotes();
+    // Submit an unfinished single-digit vote before the reveal on the same socket.
+    // Playing the same card can also withdraw the only vote.
+    input.flush();
+    if (room.hasVotes.value) connection?.revealVotes();
   }
 
   function toggleVoteLock() {
@@ -361,7 +364,6 @@ export function useRoomSession(
     canVote,
     pendingCard: input.pending,
     typeKey: input.typeKey,
-    playPending: input.flush,
     cancelPending: input.cancel,
     connectionStatus,
     copiedRoomLink,
