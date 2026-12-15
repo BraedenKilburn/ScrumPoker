@@ -255,7 +255,8 @@ export type ChangeDeckMessage = {
 
 export type SendReactionMessage = {
   type: "sendReaction";
-  data: { emoji: ReactionEmoji };
+  /** `target` throws it at one member; absent, it goes to the whole room. */
+  data: { emoji: ReactionEmoji; target?: string };
 };
 
 export type ClientMessage =
@@ -400,7 +401,8 @@ export type DeckChangedMessage = {
  */
 export type ReactionMessage = {
   type: "reaction";
-  data: { username: string; emoji: ReactionEmoji };
+  /** `target` is the member it was thrown at, and is always a current member. */
+  data: { username: string; emoji: ReactionEmoji; target?: string };
 };
 
 /** Sent only to the participant whose reaction exceeded the live rate limit. */

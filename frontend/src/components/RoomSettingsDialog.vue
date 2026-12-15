@@ -18,6 +18,8 @@ const props = defineProps<{
   notificationsEnabled: boolean;
   notificationsUnavailable: boolean;
   notificationDescription: string;
+  /** For a view with a single appearance, where the choice would do nothing. */
+  hideAppearance?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -109,7 +111,7 @@ function updateDeck() {
       </button>
     </div>
 
-    <div class="appearance-setting">
+    <div v-if="!hideAppearance" class="appearance-setting">
       <PaletteIcon class="pi" aria-hidden="true" />
       <div class="setting-copy">
         <span id="settings-appearance-label" class="setting-title">Appearance</span>

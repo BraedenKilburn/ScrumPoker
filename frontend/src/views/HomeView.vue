@@ -13,6 +13,7 @@ import PointCard from "@/components/PointCard.vue";
 import RoleToggle from "@/components/RoleToggle.vue";
 import type { RecentRoom } from "@/composables/useRecentRooms";
 import { useRecentRooms } from "@/composables/useRecentRooms";
+import { generateRoomId, useRoomProbe } from "@/composables/useRoomProbe";
 import { checkRoom } from "@/modules/api";
 import { loadAvatar, saveAvatar } from "@/modules/avatarPreference";
 import { usernameKey } from "@/modules/constants";
@@ -39,31 +40,8 @@ const store = useRootStore();
 const router = useRouter();
 const { rooms: recentRooms, save: saveRecentRoom, clear: clearRecentRooms } = useRecentRooms();
 
-function generateRoomId() {
-  return crypto.randomUUID().replaceAll("-", "").slice(0, 8);
-}
-
-// Debounced existence check so the button says "Join" vs. "Create"
-// truthfully as the user types. Cosmetic only — the on-submit check is
-// authoritative.
-const resolvedAction = ref<"join" | "create" | null>(null);
+const { resolvedAction } = useRoomProbe(roomId);
 const submitting = ref(false);
-let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-let checkToken = 0;
-
-watch(roomId, (value) => {
-  resolvedAction.value = null;
-  clearTimeout(debounceTimer);
-  const id = normalizeRoomId(value);
-  if (!id) return;
-
-  debounceTimer = setTimeout(async () => {
-    const token = ++checkToken;
-    const result = await checkRoom(id);
-    if (token !== checkToken || normalizeRoomId(roomId.value) !== id) return;
-    if (result) resolvedAction.value = result.exists ? "join" : "create";
-  }, 400);
-});
 
 function joinRoom(id: string, deck?: DeckId, role?: ParticipantRole) {
   const spectating = role === "spectator";

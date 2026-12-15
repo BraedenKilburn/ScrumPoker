@@ -14,6 +14,9 @@ const roomId = computed(() => route.params.id);
     <router-link :to="{ name: 'Home' }" class="logo"> Scrum Poker </router-link>
     <div class="nav-links">
       <p v-if="roomId">Room ID: <strong>{{ roomId }}</strong></p>
+      <router-link :to="{ name: 'Table3DLobby' }" aria-label="3D table"
+        >3D<span class="wide">&nbsp;table</span></router-link
+      >
       <ThemePreferenceControl compact />
       <a href="https://github.com/BraedenKilburn/ScrumPoker" target="_blank" rel="noopener">
         GitHub <ArrowUpRightIcon class="pi" aria-hidden="true" />
@@ -57,7 +60,8 @@ nav {
   /* Room ID, the appearance control and GitHub don't all fit beside the
      logo on a phone; the page under the navbar names the room anyway. */
   @media (max-width: 540px) {
-    p {
+    p,
+    .wide {
       display: none;
     }
   }

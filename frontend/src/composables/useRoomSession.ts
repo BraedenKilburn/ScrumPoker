@@ -20,8 +20,15 @@ import { useRootStore } from "@/stores/root";
 
 export function useRoomSession(
   id: string,
-  options: { notificationBrowser?: NotificationBrowser } = {},
+  options: {
+    notificationBrowser?: NotificationBrowser;
+    /** Where leaving (or losing) the room lands. Defaults to Home. */
+    homeRoute?: string;
+    /** Shows room notices in place of info toasts. Errors always toast. */
+    onNotice?: (detail: string) => void;
+  } = {},
 ) {
+  const homeRoute = { name: options.homeRoute ?? "Home" };
   const toast = useToast();
   const router = useRouter();
   const route = useRoute();
@@ -47,7 +54,7 @@ export function useRoomSession(
   const reactions = useReactions({
     username,
     connectionStatus,
-    sendReaction: (emoji) => connection?.sendReaction(emoji),
+    sendReaction: (emoji, target) => connection?.sendReaction(emoji, target),
   });
 
   const socketUrl = import.meta.env.VITE_SOCKET_URL;
@@ -113,12 +120,13 @@ export function useRoomSession(
 
   if (!roomId.value) {
     addNotification("No room ID provided");
-    router.push({ name: "Home" });
+    router.push(homeRoute);
   }
 
   if (!isMissingUsername.value) connect();
 
   function addNotification(detail: string) {
+    if (options.onNotice) return options.onNotice(detail);
     toast.add({ severity: "info", summary: "Notification", detail, life: 3000 });
   }
 
@@ -160,7 +168,7 @@ export function useRoomSession(
         addNotification(`Deck changed to ${decks[msg.data.deck].label} — votes were reset`);
         break;
       case "reaction":
-        reactions.show(msg.data.emoji, msg.data.username);
+        reactions.show(msg.data.emoji, msg.data.username, msg.data.target);
         break;
       case "reactionRateLimited":
         reactions.applyRateLimit(msg.data.retryAfterMs);
@@ -209,11 +217,11 @@ export function useRoomSession(
           "Removed from Room",
           `You were removed from the room by ${msg.data.removedBy}`,
         );
-        router.push({ name: "Home" });
+        router.push(homeRoute);
         break;
       case "roomClosed":
         addErrorNotification("Room Closed", msg.data.reason);
-        router.push({ name: "Home" });
+        router.push(homeRoute);
         break;
       case "notification":
         addNotification(msg.data.details);
@@ -308,7 +316,7 @@ export function useRoomSession(
   }
 
   function leaveRoom() {
-    router.push({ name: "Home" });
+    router.push(homeRoute);
   }
 
   function changeDeck(deck: DeckId) {
@@ -343,6 +351,8 @@ export function useRoomSession(
     isMissingUsername,
     isSpectator: room.isSpectator,
     isVoter: room.isVoter,
+    adminUsername: room.adminUsername,
+    username,
     joinAsSpectator,
     members: room.members,
     pointEstimate: room.ownVote,

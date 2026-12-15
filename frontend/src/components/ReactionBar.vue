@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactionEmojis, type ReactionEmoji } from "@shared/types";
+import { reactionLabels } from "@/modules/reactionLabels";
 
 withDefaults(defineProps<{ disabled?: boolean; rateLimited?: boolean }>(), {
   disabled: false,
@@ -9,15 +10,6 @@ withDefaults(defineProps<{ disabled?: boolean; rateLimited?: boolean }>(), {
 const emit = defineEmits<{
   react: [emoji: ReactionEmoji];
 }>();
-
-const labels: Record<ReactionEmoji, string> = {
-  "👍": "thumbs up",
-  "🎉": "celebrate",
-  "🤔": "thinking",
-  "👀": "eyes",
-  "⏳": "hourglass",
-  "☕": "coffee break",
-};
 </script>
 
 <template>
@@ -33,8 +25,8 @@ const labels: Record<ReactionEmoji, string> = {
         v-for="emoji in reactionEmojis"
         :key="emoji"
         type="button"
-        :aria-label="`React with ${labels[emoji]}`"
-        :title="labels[emoji]"
+        :aria-label="`React with ${reactionLabels[emoji]}`"
+        :title="reactionLabels[emoji]"
         :disabled="disabled"
         @click="emit('react', emoji)"
       >

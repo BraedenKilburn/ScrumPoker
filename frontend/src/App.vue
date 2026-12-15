@@ -9,13 +9,14 @@ import GlobalFooter from "@/components/GlobalFooter.vue";
 const Toast = defineAsyncComponent(() => import("primevue/toast"));
 
 const route = useRoute();
-const isRoomView = computed(() => route.name === "Room");
+// Room views fill the window and bring their own header.
+const isFullScreen = computed(() => !!route.meta.fullScreen);
 </script>
 
 <template>
-  <GlobalNavbar v-if="!isRoomView" />
-  <RouterView class="main" :class="{ 'main--no-nav': isRoomView }" />
-  <GlobalFooter v-if="!isRoomView" />
+  <GlobalNavbar v-if="!isFullScreen" />
+  <RouterView class="main" :class="{ 'main--no-nav': isFullScreen }" />
+  <GlobalFooter v-if="!isFullScreen" />
   <Toast />
 </template>
 

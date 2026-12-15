@@ -99,7 +99,7 @@ export function createClientMessageHandler(deps: ClientMessageHandlerDeps) {
       }
 
       case "sendReaction": {
-        const { emoji } = msg.data;
+        const { emoji, target } = msg.data;
 
         const rateLimit = rateLimiter.consume(ws);
         if (!rateLimit.allowed) {
@@ -114,7 +114,12 @@ export function createClientMessageHandler(deps: ClientMessageHandlerDeps) {
         // The room audience includes the sender so every client follows
         // the same receive path; `username` comes from the authenticated
         // socket, never from the client payload.
-        broadcaster.toRoom(roomId, { type: "reaction", data: { username, emoji } });
+        // A target who has since left loses the aim, not the reaction.
+        const aimed = target !== undefined && roomManager.isUserInRoom(roomId, target);
+        broadcaster.toRoom(roomId, {
+          type: "reaction",
+          data: { username, emoji, ...(aimed && { target }) },
+        });
         break;
       }
 

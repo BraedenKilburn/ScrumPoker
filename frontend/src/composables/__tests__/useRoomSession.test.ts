@@ -551,3 +551,56 @@ it("respects Sound being disabled in another tab before a foreground cue", async
   expect(audioStarts).toEqual([]);
   session.teardownRoomSession();
 });
+
+describe("useRoomSession hosted by another frontend", () => {
+  function hosted() {
+    const notices: string[] = [];
+    useRootStore().setUsername("alice");
+    const session = useRoomSession("room1", {
+      homeRoute: "Table3DLobby",
+      onNotice: (detail) => notices.push(detail),
+    });
+    const socket = FakeSocket.instances.at(-1)!;
+    socket.emitOpen();
+    return { session, socket, notices };
+  }
+
+  it("hands room notices to the host instead of toasting them", () => {
+    const { socket, notices } = hosted();
+
+    socket.emitMessage({ type: "userJoined", data: { username: "bob", role: "voter" } });
+
+    expect(notices).toEqual(["bob joined the room"]);
+    expect(toast.add).not.toHaveBeenCalled();
+  });
+
+  it("still toasts errors, and goes to the host's home when the room closes", () => {
+    const { socket, notices } = hosted();
+
+    socket.emitMessage({ type: "roomClosed", data: { reason: "The admin left" } });
+
+    expect(notices).toEqual([]);
+    expect(toast.add).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: "error", detail: "The admin left" }),
+    );
+    expect(router.push).toHaveBeenCalledWith({ name: "Table3DLobby" });
+  });
+
+  it("sends a reaction's target and keeps it on the ones that arrive", () => {
+    const { session, socket } = hosted();
+
+    session.sendReaction("🎉", "bob");
+    expect(sentOfType(socket, "sendReaction")).toEqual([
+      { type: "sendReaction", data: { emoji: "🎉", target: "bob" } },
+    ]);
+
+    socket.emitMessage({
+      type: "reaction",
+      data: { username: "bob", emoji: "🤔", target: "alice" },
+    });
+    expect(session.reactionBursts.value).toEqual([
+      expect.objectContaining({ from: "bob", emoji: "🤔", target: "alice" }),
+    ]);
+    session.teardownRoomSession();
+  });
+});
