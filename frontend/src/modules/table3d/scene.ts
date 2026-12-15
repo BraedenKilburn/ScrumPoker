@@ -49,7 +49,7 @@ export type TableRoom = {
 };
 
 export type TableHandlers = {
-  /** A card in the viewer's hand was clicked. */
+  /** The viewer clicked a card in hand or their own played card. */
   onPlay: (card: string) => void;
   /** A teammate was clicked. */
   onPickMember: (name: string) => void;
@@ -594,6 +594,15 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     hoveredSeat = null;
   }
 
+  function retainTableTextures() {
+    textures.retainTable(
+      new Set([
+        felt.material.map,
+        ...seats.flatMap(({ face, label }) => [face.material.map, label.material.map]),
+      ]),
+    );
+  }
+
   function arrangeSeats(next: TableRoom) {
     const others = next.voters.filter((voter) => voter.name !== next.me);
     order = seatOrder(
@@ -685,7 +694,10 @@ export function createTableScene(canvas: HTMLCanvasElement) {
       felt.material.map = textures.felt(next.roomId, SLOT_R / FELT_R);
     }
     if (prev?.deck !== next.deck || prev.isVoter !== next.isVoter) buildHand();
-    if (!prev || rosterKey(prev) !== rosterKey(next)) arrangeSeats(next);
+    if (!prev || prev.roomId !== next.roomId || rosterKey(prev) !== rosterKey(next)) {
+      arrangeSeats(next);
+      retainTableTextures();
+    }
 
     if (!next.revealed && prev?.revealed) {
       revealRun++;
@@ -820,6 +832,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
           visible: true,
         }),
       );
+      retainTableTextures();
       return;
     }
     const [own] = seats;
@@ -828,6 +841,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     own.label.material.map = textures.label(name, false);
     own.mat.material.map = textures.placeMat(hue, false);
     own.wobble = 0.6;
+    retainTableTextures();
   }
 
   // ── Camera ──
@@ -942,6 +956,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     const onHand = ray.intersectObjects(handGroup.children)[0]?.object.parent;
     if (onHand) return hand.find((card) => card.group === onHand) ?? null;
     ray.layers.set(WORLD);
+    const own = room && played.get(room.me);
+    if (own && ray.intersectObject(own.group).length) return own;
     const shown = seats.filter((seat) => seat.visible);
     const onFace = ray.intersectObjects(
       shown.map((seat) => seat.face),

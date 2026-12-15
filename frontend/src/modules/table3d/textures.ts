@@ -1,4 +1,4 @@
-import { CanvasTexture, SRGBColorSpace } from "three";
+import { CanvasTexture, SRGBColorSpace, type Texture } from "three";
 import { getAvatarColor, getInitials, type AvatarPalette } from "@/modules/avatarColor";
 import { deckTone, type CardTone } from "@/modules/deckTone";
 
@@ -77,6 +77,15 @@ function roundRect(
  */
 export function createTextures(palette: Palette, anisotropy: number) {
   const cache = new Map<string, CanvasTexture>();
+
+  // Names and room IDs are unbounded. Keep only the ones still on the table.
+  function retainTable(active: ReadonlySet<Texture | null>) {
+    for (const [key, texture] of cache) {
+      if (!/^(avatar|label|felt):/.test(key) || active.has(texture)) continue;
+      cache.delete(key);
+      texture.dispose();
+    }
+  }
 
   function cached(key: string, draw: () => HTMLCanvasElement) {
     let texture = cache.get(key);
@@ -345,6 +354,7 @@ export function createTextures(palette: Palette, anisotropy: number) {
     floorGlow,
     label,
     placeMat,
+    retainTable,
     speck,
     toneOf,
   };

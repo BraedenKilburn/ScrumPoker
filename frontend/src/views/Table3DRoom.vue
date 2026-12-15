@@ -11,13 +11,14 @@ import { useTableFeed } from "@/composables/useTableFeed";
 import { reactionLabels } from "@/modules/reactionLabels";
 import { roundResult, type Estimate } from "@/modules/roundResult";
 import type { TableRoom, TableScene } from "@/modules/table3d/scene";
-import { typeCard } from "@/modules/table3d/seating";
 import BullseyeIcon from "@primeicons/vue/bullseye";
 import CheckIcon from "@primeicons/vue/check";
 import ChevronDownIcon from "@primeicons/vue/chevron-down";
 import CloneIcon from "@primeicons/vue/clone";
 import CogIcon from "@primeicons/vue/cog";
 import EyeIcon from "@primeicons/vue/eye";
+import LockIcon from "@primeicons/vue/lock";
+import UnlockIcon from "@primeicons/vue/unlock";
 import QuestionCircleIcon from "@primeicons/vue/question-circle";
 import RefreshIcon from "@primeicons/vue/refresh";
 import SignOutIcon from "@primeicons/vue/sign-out";
@@ -34,6 +35,11 @@ const {
   adminUsername,
   avatarModel,
   canReact,
+  canVote,
+  pendingCard,
+  typeKey,
+  playPending,
+  cancelPending,
   connectionStatus,
   copiedRoomLink,
   deck,
@@ -65,6 +71,7 @@ const {
   teardownRoomSession,
   toggleNotifications,
   toggleSoundCues,
+  toggleVoteLock,
   toggleVoteVisibility,
   vote,
 } = useRoomSession(props.id, { homeRoute: "Table3DLobby", onNotice: feed.push });
@@ -85,7 +92,7 @@ const cardsTurned = ref(false);
 const result = computed(() => roundResult(members.value, points.value));
 
 props.scene.setHandlers({
-  onPlay: play,
+  onPlay: vote,
   onPickMember: (name) => sendReaction(reaction.value, name),
   onRevealed: () => {
     cardsTurned.value = true;
@@ -128,43 +135,9 @@ function remarkOnResult() {
 
 // ── Voting ──
 
-const canVote = computed(
-  () => isVoter.value && isConnected.value && !votesVisible.value && !votesLocked.value,
-);
 const allIn = computed(() => totalCount.value > 0 && votedCount.value === totalCount.value);
 
-function play(card: string) {
-  // Playing the card already down would take it back; here it stays put.
-  if (!canVote.value || card === pointEstimate.value) return;
-  if (pointEstimate.value) feed.push("You changed your vote");
-  vote(card);
-}
-
-/** How long a typed "1" waits for the 3 of a 13. */
-const TYPING_PAUSE_MS = 700;
-let pendingDigits = "";
-let typingTimer: ReturnType<typeof setTimeout> | undefined;
-
-function setPending(digits: string) {
-  clearTimeout(typingTimer);
-  pendingDigits = digits;
-  // Lift the card typed so far, so the wait reads as a wait.
-  props.scene.highlightCard(digits || null);
-  if (digits) typingTimer = setTimeout(playPending, TYPING_PAUSE_MS);
-}
-
-function playPending() {
-  const typed = pendingDigits;
-  setPending("");
-  if (points.value.includes(typed)) play(typed);
-}
-
-function typeKey(key: string) {
-  if (!canVote.value) return;
-  const { play: card, pending } = typeCard(pendingDigits, key, points.value);
-  setPending(pending);
-  if (card) play(card);
-}
+watch(pendingCard, (card) => props.scene.highlightCard(card || null));
 
 function reveal() {
   if (isAdmin.value && hasVotes.value && !votesVisible.value) toggleVoteVisibility();
@@ -191,7 +164,7 @@ const hint = computed(() => {
   if (isSpectator.value) return "You're watching. Click a teammate to throw a reaction.";
   if (votesLocked.value) return "The votes are locked.";
   if (!pointEstimate.value) return "Pick a card from your hand, or type its number.";
-  return "Locked in. Click another card to change your vote.";
+  return "Click another card to change your vote or your played card to withdraw.";
 });
 
 // ── Reactions ──
@@ -266,8 +239,9 @@ function onKeydown(event: KeyboardEvent) {
   if ((event.target as Element | null)?.closest("input, textarea, select")) return;
   const key = event.key.toLowerCase();
   if (/^[\d?/]$/.test(key)) return typeKey(key);
-  // Anything else ends the number being typed, so "1" then R counts the 1.
-  if (key !== "shift") playPending();
+  // Count "1" before revealing, but never submit it ahead of a focused button.
+  if (key === "r" && isAdmin.value && !votesVisible.value) playPending();
+  else if (key !== "shift") cancelPending();
   if (key === "r") reveal();
   else if (key === "n") newRound();
   else if (key === "v") resetView();
@@ -277,7 +251,6 @@ function onKeydown(event: KeyboardEvent) {
 onMounted(() => window.addEventListener("keydown", onKeydown));
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
-  clearTimeout(typingTimer);
   feed.dispose();
 });
 
@@ -316,6 +289,17 @@ onBeforeRouteLeave(() => {
         {{ spectatorMembers.length }} watching
       </span>
       <template v-if="isAdmin">
+        <button
+          type="button"
+          class="btn btn-icon"
+          :class="votesLocked ? 'btn-amber' : 'btn-ghost'"
+          :aria-label="votesLocked ? 'Unlock votes' : 'Lock votes'"
+          :title="votesLocked ? 'Unlock votes' : 'Lock votes'"
+          :disabled="!isConnected || (!votesLocked && !hasVotes)"
+          @click="toggleVoteLock"
+        >
+          <component :is="votesLocked ? LockIcon : UnlockIcon" class="pi" aria-hidden="true" />
+        </button>
         <button
           v-if="!votesVisible"
           class="btn btn-primary"
@@ -429,7 +413,7 @@ onBeforeRouteLeave(() => {
         :aria-label="`Vote ${card}`"
         :aria-pressed="pointEstimate === card"
         :disabled="!canVote"
-        @click="play(card)"
+        @click="vote(card)"
         @focus="scene.highlightCard(card)"
         @blur="scene.highlightCard(null)"
       />
@@ -459,7 +443,7 @@ onBeforeRouteLeave(() => {
         <li v-if="isVoter">
           Click a card in your hand to vote, or type its number (<kbd>1</kbd> <kbd>3</kbd> for 13).
           <kbd>?</kbd> plays the unsure card, and for T-shirt sizes <kbd>1</kbd> is XS. Click
-          another card to change your vote.
+          another card to change your vote. Click your played card to withdraw, even after reveal.
         </li>
         <li v-if="isAdmin"><kbd>R</kbd> reveals, <kbd>N</kbd> starts a new round.</li>
         <li v-else>{{ adminUsername }} runs the room and reveals when everyone's in.</li>
@@ -844,7 +828,13 @@ onBeforeRouteLeave(() => {
   }
 
   .top {
-    gap: 0.35rem;
+    gap: 0.2rem;
+
+    .count,
+    .watching,
+    .room-chip {
+      padding-inline: 0.35rem;
+    }
 
     .btn {
       width: 2.25rem;

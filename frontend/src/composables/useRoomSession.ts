@@ -16,6 +16,7 @@ import { useReactions } from "@/composables/useReactions";
 import { useRoomNotifications } from "@/composables/useRoomNotifications";
 import type { NotificationBrowser } from "@/modules/notificationBrowser";
 import { useSoundCues } from "@/composables/useSoundCues";
+import { useVoteInput } from "@/composables/useVoteInput";
 import { useRootStore } from "@/stores/root";
 
 export function useRoomSession(
@@ -103,6 +104,11 @@ export function useRoomSession(
 
   const isConnected = computed(() => connectionStatus.value === "connected");
 
+  const canVote = computed(
+    () => room.isVoter.value && isConnected.value && !room.votesLocked.value,
+  );
+  const input = useVoteInput({ canVote, points: room.points, vote });
+
   // Idempotent: a double submit of the join form must not open a second
   // connection — the server would refuse it as a taken name and the first
   // one would leak, still holding the name in the room.
@@ -157,11 +163,13 @@ export function useRoomSession(
   function handleWebSocketMessage(msg: ServerMessage) {
     switch (msg.type) {
       case "joinRoomSuccess":
+        input.cancel();
         reactions.clearRateLimit();
         room.adoptSnapshot(msg.data);
         followDeck(msg.data.deck);
         break;
       case "deckChanged":
+        input.cancel();
         room.deckChanged(msg.data.deck, msg.data.round);
         followDeck(msg.data.deck);
         notifications.newRound(msg.event);
@@ -196,9 +204,11 @@ export function useRoomSession(
         room.ownVoteConfirmed(msg.data.vote, msg.data.round);
         break;
       case "voteStatus":
+        input.cancel();
         if (room.adoptVoteSnapshot(msg.data)) notifications.reveal(msg.event);
         break;
       case "votesCleared":
+        input.cancel();
         // Our own clear's echo is acknowledged silently — no cue replay.
         if (room.roundCleared(msg.data.clearedBy, msg.data.round))
           notifications.newRound(msg.event);
@@ -266,6 +276,7 @@ export function useRoomSession(
   }
 
   function toggleVoteLock() {
+    input.cancel();
     if (!isConnected.value) return;
     if (room.votesLocked.value) connection?.unlockVotes();
     else connection?.lockVotes();
@@ -273,17 +284,22 @@ export function useRoomSession(
 
   function vote(point: string) {
     if (!isConnected.value) return;
+    const previous = room.ownVote.value;
     const cast = room.castOwnVote(point);
+    if (cast && previous)
+      options.onNotice?.(cast.vote ? "You changed your vote" : "You withdrew your vote");
     if (cast) connection?.submitVote(cast);
   }
 
   function clearMyVote() {
+    input.cancel();
     if (!isConnected.value) return;
     const cast = room.withdrawOwnVote();
     if (cast) connection?.submitVote(cast);
   }
 
   function clearAllVotes() {
+    input.cancel();
     if (!isConnected.value) return;
     connection?.clearVotes();
   }
@@ -325,6 +341,7 @@ export function useRoomSession(
   }
 
   function teardownRoomSession() {
+    input.dispose();
     reactions.dispose();
     notifications.dispose();
     connection?.disconnect();
@@ -341,6 +358,11 @@ export function useRoomSession(
     adminSheetOpen,
     avatarModel,
     canReact: reactions.canReact,
+    canVote,
+    pendingCard: input.pending,
+    typeKey: input.typeKey,
+    playPending: input.flush,
+    cancelPending: input.cancel,
     connectionStatus,
     copiedRoomLink,
     deck: room.deck,
@@ -382,7 +404,7 @@ export function useRoomSession(
     toggleSoundCues,
     toggleVoteLock,
     toggleVoteVisibility,
-    vote,
+    vote: input.play,
   };
 }
 

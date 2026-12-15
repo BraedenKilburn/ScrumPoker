@@ -604,3 +604,72 @@ describe("useRoomSession hosted by another frontend", () => {
     session.teardownRoomSession();
   });
 });
+
+describe("table vote input", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    return () => vi.useRealTimers();
+  });
+
+  it("lets a click supersede an unfinished number", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null });
+    session.typeKey("1");
+    session.vote("8");
+    vi.advanceTimersByTime(800);
+    expect(sentOfType(socket, "submitVote").map(({ data }) => data.vote)).toEqual(["8"]);
+  });
+
+  it("commits a single digit after a pause and a complete number immediately", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null });
+    session.typeKey("1");
+    expect(socket.sent).toHaveLength(0);
+    vi.advanceTimersByTime(800);
+    session.typeKey("1");
+    session.typeKey("3");
+    expect(sentOfType(socket, "submitVote").map(({ data }) => data.vote)).toEqual(["1", "13"]);
+  });
+
+  it("drops pending digits across resets, deck changes and teardown", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null });
+    session.typeKey("1");
+    socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin", round: 1 } });
+    vi.advanceTimersByTime(800);
+    session.typeKey("1");
+    socket.emitMessage({ type: "deckChanged", data: { deck: "linear", round: 2 } });
+    vi.advanceTimersByTime(800);
+    session.typeKey("1");
+    session.teardownRoomSession();
+    expect(session.pendingCard.value).toBe("");
+    vi.advanceTimersByTime(800);
+    expect(sentOfType(socket, "submitVote")).toEqual([]);
+  });
+
+  it("lets a new admin unlock without submitting a pre-lock digit", () => {
+    const { session, socket } = joinedRoom("voter", { voter: null, admin: "?" });
+    session.typeKey("1");
+    socket.emitMessage({ type: "voteLockStatus", data: { locked: true } });
+    socket.emitMessage({ type: "adminTransferred", data: { newAdmin: "voter" } });
+    expect(session.isAdmin.value).toBe(true);
+    expect(session.canVote.value).toBe(false);
+    session.toggleVoteLock();
+    expect(sentOfType(socket, "unlockVotes")).toHaveLength(1);
+    socket.emitMessage({ type: "voteLockStatus", data: { locked: false } });
+    vi.advanceTimersByTime(800);
+    expect(sentOfType(socket, "submitVote")).toEqual([]);
+    expect(session.canVote.value).toBe(true);
+  });
+
+  it("allows changes and withdrawals after reveal until locked", () => {
+    const { session, socket } = joinedRoom("voter", { voter: "5" });
+    socket.emitMessage({
+      type: "voteStatus",
+      data: { votes: { voter: "5" }, revealed: true, round: 0 },
+    });
+    expect(session.canVote.value).toBe(true);
+    session.vote("8");
+    session.vote("8");
+    socket.emitMessage({ type: "voteLockStatus", data: { locked: true } });
+    session.vote("3");
+    expect(sentOfType(socket, "submitVote").map(({ data }) => data.vote)).toEqual(["8", undefined]);
+  });
+});
