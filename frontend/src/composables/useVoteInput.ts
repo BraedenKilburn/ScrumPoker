@@ -17,22 +17,17 @@ export function useVoteInput(session: {
     pending.value = "";
   }
 
-  function play(card: string) {
-    cancel();
-    if (session.canVote.value) session.vote(card);
-  }
-
   function flush() {
     const card = pending.value;
-    if (session.points.value.includes(card)) play(card);
-    else cancel();
+    cancel();
+    if (session.canVote.value && session.points.value.includes(card)) session.vote(card);
   }
 
   function typeKey(key: string) {
     if (!session.canVote.value) return;
     const result = typeCard(pending.value, key, session.points.value);
-    if (result.play) return play(result.play);
     cancel();
+    if (result.play) return session.vote(result.play);
     pending.value = result.pending;
     if (result.pending) timer = setTimeout(flush, TYPING_PAUSE_MS);
   }
@@ -44,5 +39,5 @@ export function useVoteInput(session: {
     cancel();
   }
 
-  return { pending, play, typeKey, flush, cancel, dispose };
+  return { pending, typeKey, flush, cancel, dispose };
 }

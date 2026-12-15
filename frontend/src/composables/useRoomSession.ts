@@ -16,7 +16,7 @@ import { useReactions } from "@/composables/useReactions";
 import { useRoomNotifications } from "@/composables/useRoomNotifications";
 import type { NotificationBrowser } from "@/modules/notificationBrowser";
 import { useSoundCues } from "@/composables/useSoundCues";
-import { useVoteInput } from "@/composables/useVoteInput";
+import type { useVoteInput } from "@/composables/useVoteInput";
 import { useRootStore } from "@/stores/root";
 
 export function useRoomSession(
@@ -107,7 +107,12 @@ export function useRoomSession(
   const canVote = computed(
     () => room.isVoter.value && isConnected.value && !room.votesLocked.value,
   );
-  const input = useVoteInput({ canVote, points: room.points, vote });
+  // Only the 3D route imports the keyboard handler and its card parsing rules.
+  // The session still owns its lifetime and cancels it on room transitions.
+  let input: ReturnType<typeof useVoteInput> | undefined;
+  function enableVoteInput(create: typeof useVoteInput) {
+    return (input ??= create({ canVote, points: room.points, vote }));
+  }
 
   // Idempotent: a double submit of the join form must not open a second
   // connection — the server would refuse it as a taken name and the first
@@ -163,13 +168,13 @@ export function useRoomSession(
   function handleWebSocketMessage(msg: ServerMessage) {
     switch (msg.type) {
       case "joinRoomSuccess":
-        input.cancel();
+        input?.cancel();
         reactions.clearRateLimit();
         room.adoptSnapshot(msg.data);
         followDeck(msg.data.deck);
         break;
       case "deckChanged":
-        input.cancel();
+        input?.cancel();
         room.deckChanged(msg.data.deck, msg.data.round);
         followDeck(msg.data.deck);
         notifications.newRound(msg.event);
@@ -204,11 +209,11 @@ export function useRoomSession(
         room.ownVoteConfirmed(msg.data.vote, msg.data.round);
         break;
       case "voteStatus":
-        input.cancel();
+        input?.cancel();
         if (room.adoptVoteSnapshot(msg.data)) notifications.reveal(msg.event);
         break;
       case "votesCleared":
-        input.cancel();
+        input?.cancel();
         // Our own clear's echo is acknowledged silently — no cue replay.
         if (room.roundCleared(msg.data.clearedBy, msg.data.round))
           notifications.newRound(msg.event);
@@ -274,18 +279,19 @@ export function useRoomSession(
     if (room.votesVisible.value) return connection?.hideVotes();
     // Submit an unfinished single-digit vote before the reveal on the same socket.
     // Playing the same card can also withdraw the only vote.
-    input.flush();
+    input?.flush();
     if (room.hasVotes.value) connection?.revealVotes();
   }
 
   function toggleVoteLock() {
-    input.cancel();
+    input?.cancel();
     if (!isConnected.value) return;
     if (room.votesLocked.value) connection?.unlockVotes();
     else connection?.lockVotes();
   }
 
   function vote(point: string) {
+    input?.cancel();
     if (!isConnected.value) return;
     const previous = room.ownVote.value;
     const cast = room.castOwnVote(point);
@@ -295,14 +301,14 @@ export function useRoomSession(
   }
 
   function clearMyVote() {
-    input.cancel();
+    input?.cancel();
     if (!isConnected.value) return;
     const cast = room.withdrawOwnVote();
     if (cast) connection?.submitVote(cast);
   }
 
   function clearAllVotes() {
-    input.cancel();
+    input?.cancel();
     if (!isConnected.value) return;
     connection?.clearVotes();
   }
@@ -344,7 +350,7 @@ export function useRoomSession(
   }
 
   function teardownRoomSession() {
-    input.dispose();
+    input?.dispose();
     reactions.dispose();
     notifications.dispose();
     connection?.disconnect();
@@ -362,9 +368,7 @@ export function useRoomSession(
     avatarModel,
     canReact: reactions.canReact,
     canVote,
-    pendingCard: input.pending,
-    typeKey: input.typeKey,
-    cancelPending: input.cancel,
+    enableVoteInput,
     connectionStatus,
     copiedRoomLink,
     deck: room.deck,
@@ -406,7 +410,7 @@ export function useRoomSession(
     toggleSoundCues,
     toggleVoteLock,
     toggleVoteVisibility,
-    vote: input.play,
+    vote,
   };
 }
 

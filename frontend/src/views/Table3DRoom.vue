@@ -9,6 +9,7 @@ import TableResults from "@/components/TableResults.vue";
 import type { RoomReaction } from "@/composables/useReactions";
 import { useRoomSession } from "@/composables/useRoomSession";
 import { useTableFeed } from "@/composables/useTableFeed";
+import { useVoteInput } from "@/composables/useVoteInput";
 import { reactionLabels } from "@/modules/reactionLabels";
 import { roundResult, type Estimate } from "@/modules/roundResult";
 import type { TableRoom, TableScene } from "@/modules/table3d/scene";
@@ -37,9 +38,7 @@ const {
   avatarModel,
   canReact,
   canVote,
-  pendingCard,
-  typeKey,
-  cancelPending,
+  enableVoteInput,
   connectionStatus,
   copiedRoomLink,
   deck,
@@ -77,6 +76,8 @@ const {
   toggleVoteVisibility,
   vote,
 } = useRoomSession(props.id, { homeRoute: "Table3DLobby", onNotice: feed.push });
+
+const { pending: pendingCard, typeKey, cancel: cancelPending } = enableVoteInput(useVoteInput);
 
 // ── The table ──
 

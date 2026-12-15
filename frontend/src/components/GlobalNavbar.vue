@@ -29,6 +29,7 @@ const roomId = computed(() => route.params.id);
 nav {
   display: flex;
   justify-content: space-between;
+  gap: 1rem;
   align-items: center;
   height: var(--nav-height);
   padding: 1rem;
@@ -39,12 +40,16 @@ nav {
 
   .nav-links {
     display: flex;
+    min-width: 0;
     align-items: center;
     gap: clamp(1rem, 4vw, 2rem);
   }
 
   p {
     margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     color: var(--p-text-muted-color);
   }
 
@@ -62,6 +67,19 @@ nav {
   @media (max-width: 540px) {
     p,
     .wide {
+      display: none;
+    }
+  }
+
+  @media (max-width: 380px) {
+    padding-inline: 0.5rem;
+    gap: 0.5rem;
+
+    .nav-links {
+      gap: 0.5rem;
+    }
+
+    a > .pi {
       display: none;
     }
   }

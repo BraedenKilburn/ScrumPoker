@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { CloseReason } from "@shared/types";
+import { useVoteInput } from "../useVoteInput";
 import { FakeSocket } from "@/testing/fakeSocket";
 
 const { route, router, toast } = vi.hoisted(() => ({
@@ -613,7 +614,8 @@ describe("table vote input", () => {
 
   it("submits a pending vote before revealing, without a later duplicate", () => {
     const { session, socket } = joinedRoom("admin", { admin: null, voter: "?" });
-    session.typeKey("1");
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
     session.toggleVoteVisibility();
     expect(socket.sent.map((raw) => JSON.parse(raw))).toEqual([
       { type: "submitVote", data: { vote: "1", round: 0 } },
@@ -625,7 +627,8 @@ describe("table vote input", () => {
 
   it("checks for votes after resolving a pending withdrawal", () => {
     const { session, socket } = joinedRoom("admin", { admin: "1" });
-    session.typeKey("1");
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
     session.toggleVoteVisibility();
     expect(session.hasVotes.value).toBe(false);
     expect(sentOfType(socket, "revealVotes")).toEqual([]);
@@ -633,7 +636,8 @@ describe("table vote input", () => {
 
   it("lets a click supersede an unfinished number", () => {
     const { session, socket } = joinedRoom("voter", { voter: null });
-    session.typeKey("1");
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
     session.vote("8");
     vi.advanceTimersByTime(800);
     expect(sentOfType(socket, "submitVote").map(({ data }) => data.vote)).toEqual(["8"]);
@@ -641,32 +645,35 @@ describe("table vote input", () => {
 
   it("commits a single digit after a pause and a complete number immediately", () => {
     const { session, socket } = joinedRoom("voter", { voter: null });
-    session.typeKey("1");
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
     expect(socket.sent).toHaveLength(0);
     vi.advanceTimersByTime(800);
-    session.typeKey("1");
-    session.typeKey("3");
+    input.typeKey("1");
+    input.typeKey("3");
     expect(sentOfType(socket, "submitVote").map(({ data }) => data.vote)).toEqual(["1", "13"]);
   });
 
   it("drops pending digits across resets, deck changes and teardown", () => {
     const { session, socket } = joinedRoom("voter", { voter: null });
-    session.typeKey("1");
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
     socket.emitMessage({ type: "votesCleared", data: { clearedBy: "admin", round: 1 } });
     vi.advanceTimersByTime(800);
-    session.typeKey("1");
+    input.typeKey("1");
     socket.emitMessage({ type: "deckChanged", data: { deck: "linear", round: 2 } });
     vi.advanceTimersByTime(800);
-    session.typeKey("1");
+    input.typeKey("1");
     session.teardownRoomSession();
-    expect(session.pendingCard.value).toBe("");
+    expect(input.pending.value).toBe("");
     vi.advanceTimersByTime(800);
     expect(sentOfType(socket, "submitVote")).toEqual([]);
   });
 
   it("lets a new admin unlock without submitting a pre-lock digit", () => {
     const { session, socket } = joinedRoom("voter", { voter: null, admin: "?" });
-    session.typeKey("1");
+    const input = session.enableVoteInput(useVoteInput);
+    input.typeKey("1");
     socket.emitMessage({ type: "voteLockStatus", data: { locked: true } });
     socket.emitMessage({ type: "adminTransferred", data: { newAdmin: "voter" } });
     expect(session.isAdmin.value).toBe(true);
