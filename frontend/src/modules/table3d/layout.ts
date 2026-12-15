@@ -38,8 +38,8 @@ export function cameraLayout(
   );
   const seated = voter && !overhead && !presentation;
   const distance = Math.max(
-    (16.3 * height) / (width - side),
-    ((seated ? 14.3 : 16.3) * height) / span,
+    (14.4 * height) / (width - side),
+    ((seated ? 12.9 : 14.4) * height) / span,
   );
   return {
     distance,
@@ -50,20 +50,23 @@ export function cameraLayout(
   };
 }
 
-export type Anchor = { name: string; x: number; y: number; radius: number };
+export type Anchor = { name: string; x: number; y: number; radius: number; far?: boolean };
 export type Plate = { name: string; x: number; y: number; width: number };
 
-/** Place labels under their avatars. Stagger crowded rows and keep the
+/** Place labels under their avatars, or over the ones across the table, whose
+ * cards lie just below them. Stagger crowded rows and keep the
  * anchors available for hit testing even if a label has to move. */
 export function placeLabels(anchors: Anchor[], width: number, height: number, bottom: number) {
   const plates: Plate[] = [];
   const maxWidth = width < 640 || anchors.length > 10 ? 98 : 148;
-  for (const { name, x, y, radius } of anchors) {
+  for (const { name, x, y, radius, far } of anchors) {
     if (x < 0 || x > width || y < 0 || y > height) continue;
     const w = Math.min(maxWidth, Math.max(68, 56 + Array.from(name).length * 8));
     const left = Math.max(4, Math.min(width - w - 4, Math.round(x - w / 2)));
     const base = Math.round(y + radius + 2);
-    for (let row = 0; row <= anchors.length + 1; row++) {
+    const first = far ? 1 : 0;
+    for (let i = 0; i <= anchors.length + 1; i++) {
+      const row = i ^ first;
       const top =
         row % 2 ? Math.round(y - radius - 30) - Math.floor(row / 2) * 30 : base + row * 15;
       if (top < 68 || top + 28 > height - bottom) continue;

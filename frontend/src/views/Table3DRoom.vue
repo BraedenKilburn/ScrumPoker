@@ -11,7 +11,12 @@ import { useRoomSession } from "@/composables/useRoomSession";
 import { useTableFeed } from "@/composables/useTableFeed";
 import { useVoteInput } from "@/composables/useVoteInput";
 import { reactionLabels } from "@/modules/reactionLabels";
-import { roundResult, type Estimate } from "@/modules/roundResult";
+import {
+  discussionHighlights,
+  roundResult,
+  type DiscussionFocus,
+  type Estimate,
+} from "@/modules/roundResult";
 import { playTableSound } from "@/modules/table3d/sound";
 import { presets, type Preset, type Plate } from "@/modules/table3d/layout";
 import { deckTone, toneColor } from "@/modules/deckTone";
@@ -97,6 +102,22 @@ const tableRoom = computed<TableRoom>(() => ({
 const cardsTurned = ref(false);
 const result = computed(() => roundResult(members.value, points.value));
 
+// Local to this viewer: looking at a stack doesn't change anyone else's table.
+const picked = ref<DiscussionFocus | null>(null);
+/** Dropped once nobody matches it, as when they change their vote or leave. */
+const focus = computed(() =>
+  picked.value && discussionHighlights(result.value, members.value, picked.value).length
+    ? picked.value
+    : null,
+);
+const spotlit = computed(() =>
+  cardsTurned.value ? discussionHighlights(result.value, members.value, focus.value) : [],
+);
+function pickDiscussion(next: DiscussionFocus) {
+  const same = focus.value?.value === next.value && focus.value.name === next.name;
+  picked.value = same ? null : next;
+}
+
 const plates = shallowRef<Plate[]>([]);
 const others = computed(
   () => new Map(members.value.filter((m) => !m.isCurrentUser).map((m) => [m.name, m])),
@@ -113,6 +134,8 @@ const labels = computed(() =>
         admin: member.isAdmin,
         status,
         badge: value ?? (member.point != null ? "✓" : ""),
+        spotlit: spotlit.value.includes(plate.name),
+        dim: !!focus.value && cardsTurned.value && !spotlit.value.includes(plate.name),
         color: value ? toneColor(deckTone(value, points.value)) : undefined,
       },
     ];
@@ -150,6 +173,7 @@ props.scene.setHandlers({
   },
   onPlay: vote,
   onPickMember: (name) => sendReaction(reaction.value, name),
+  onPickStack: (value) => pickDiscussion({ value }),
   onRevealed: () => {
     cardsTurned.value = true;
     remarkOnResult();
@@ -157,6 +181,18 @@ props.scene.setHandlers({
 });
 
 const stopTable = watch(tableRoom, (room) => props.scene.setRoom(room), { immediate: true });
+
+const stopDiscussion = watch(
+  () =>
+    cardsTurned.value && votesVisible.value
+      ? {
+          counts: result.value.counts,
+          focus: focus.value?.value ?? null,
+          names: spotlit.value,
+        }
+      : null,
+  (discussion) => props.scene.showDiscussion(discussion),
+);
 
 // The first snapshot says which chair is ours.
 const stopSeating = watch(
@@ -172,7 +208,9 @@ const stopSeating = watch(
 );
 
 watch(votesVisible, (visible) => {
-  if (!visible) cardsTurned.value = false;
+  if (visible) return;
+  cardsTurned.value = false;
+  picked.value = null;
 });
 
 function remarkOnResult() {
@@ -311,7 +349,10 @@ function resetView() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape") helpOpen.value = false;
+  if (event.key === "Escape") {
+    helpOpen.value = false;
+    if (!settingsOpen.value) picked.value = null;
+  }
   if (!shortcuts.value || event.isComposing || event.defaultPrevented) return;
   if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
   if (settingsOpen.value) return;
@@ -337,6 +378,7 @@ onBeforeUnmount(() => {
 onBeforeRouteLeave(() => {
   // Stop sending room changes before the lobby reclaims this canvas.
   stopTable();
+  stopDiscussion();
   stopSeating();
   stopReactions();
   cancelPending();
@@ -351,6 +393,7 @@ onBeforeRouteLeave(() => {
         :key="plate.name"
         type="button"
         class="nameplate"
+        :class="{ spotlit: plate.spotlit, dim: plate.dim }"
         :style="{
           transform: 'translate(' + plate.x + 'px,' + plate.y + 'px)',
           width: plate.width + 'px',
@@ -560,7 +603,10 @@ onBeforeRouteLeave(() => {
       class="side-panel result-panel"
       :result="result"
       :cards="points"
+      :members="members"
+      :focus="focus"
       :can-reset="isAdmin && isConnected"
+      @pick="pickDiscussion"
       @new-round="newRound"
     />
 
@@ -580,6 +626,10 @@ onBeforeRouteLeave(() => {
         <li>
           Choose a camera in Settings. In Auto, Seated or Free orbit, drag to orbit and pinch or
           scroll to zoom. <span v-if="shortcuts">Press <kbd>V</kbd> to reset.</span>
+        </li>
+        <li>
+          After a reveal, every chip is a vote. Click a stack to see who played that card. The
+          <strong>D</strong> button sits by whoever runs the room.
         </li>
         <li>Click a reaction on the left to react. Click a teammate to throw it at them.</li>
       </ul>
@@ -1143,6 +1193,13 @@ onBeforeRouteLeave(() => {
 }
 .nameplate:hover:not(:disabled) {
   border-color: var(--p-emerald-300);
+}
+.nameplate.spotlit {
+  border-color: var(--p-amber-400);
+  box-shadow: 0 0 0 1px var(--p-amber-400);
+}
+.nameplate.dim {
+  opacity: 0.55;
 }
 .seat-name {
   overflow: hidden;

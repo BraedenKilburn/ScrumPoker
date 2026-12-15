@@ -34,6 +34,9 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { AvatarEmoji } from "@shared/types";
 import { createDust, createEffects, createTimeline, ease } from "./effects";
 import { seatOrder, seatScale, voterAngles } from "./seating";
+import type { RoundResult } from "../roundResult";
+import { createChips } from "./chips";
+import { createTokens, type Token } from "./tokens";
 import { addTrim, cardStock, weave } from "./finishes";
 import { cameraLayout, placeLabels, type Anchor, type Plate, type Preset } from "./layout";
 import { createTextures, readPalette } from "./textures";
@@ -53,11 +56,22 @@ export type TableRoom = {
   canVote?: boolean;
 };
 
+/** What a finished round puts on the table for the team to talk about. */
+export type TableDiscussion = {
+  counts: RoundResult["counts"];
+  /** The card being looked at: its stack stands out and everyone else dims. */
+  focus: string | null;
+  /** Whose seats are lit. */
+  names: readonly string[];
+};
+
 export type TableHandlers = {
   /** The viewer clicked a card in hand or their own played card. */
   onPlay: (card: string) => void;
   /** A teammate was clicked. */
   onPickMember: (name: string) => void;
+  /** A stack of vote chips was clicked. */
+  onPickStack: (card: string) => void;
   /** Every card has turned over after a reveal. */
   onRevealed: () => void;
   onLabels: (plates: Plate[]) => void;
@@ -75,7 +89,9 @@ type Seat = {
   slotAt: Vector3;
   group: Group;
   mat: Mesh<PlaneGeometry, MeshBasicMaterial>;
-  face: Sprite;
+  /** A pool of light under the card, for someone the team should hear from. */
+  spot: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  token: Token;
   label: Sprite;
 
   /** The viewer is the camera, so their own avatar only shows in the lobby. */
@@ -103,8 +119,10 @@ type Card = {
 const TABLE_R = 5;
 const FELT_R = 4.85;
 const SLOT_R = 3.25;
-const SEAT_R = 6.1;
-const AVATAR_Y = 1.5;
+/** The rail, where the avatar tokens stand. */
+const SEAT_R = 5.08;
+const RAIL_Y = 0.27;
+const AVATAR_Y = 1.1;
 const FLOOR_Y = -2.6;
 const CARD_W = 0.8;
 const CARD_H = 1.15;
@@ -138,6 +156,8 @@ const LOBBY_GUESTS: TablePerson[] = [
   { name: "Jonas", avatar: "🌵", isAdmin: false },
   { name: "Elle Park", isAdmin: false },
 ];
+
+type Hit = Card | Seat | string | null;
 
 const euler = new Euler(0, 0, 0, "YXZ");
 
@@ -280,6 +300,11 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   const dust = createDust(palette.hues.emerald, textures.speck(), renderer.getPixelRatio());
   scene.add(tableTop, felt, rim, glowRing, pedestal, floor, floorGlow, dust);
 
+  const tokens = createTokens(palette.hues.emerald);
+  const chips = createChips(scene, timeline, textures, () => {
+    dirtyShadow = true;
+  });
+
   // ── State ──
 
   let room: TableRoom | null = null;
@@ -293,8 +318,10 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   /** Bumped by each reveal and whenever one is undone, so a stale one stops. */
   let revealRun = 0;
   let flipped = false;
+  let discussion: TableDiscussion | null = null;
   let hoveredCard: Card | null = null;
   let hoveredSeat: Seat | null = null;
+  let hoveredStack: string | null = null;
   let disposed = false;
 
   const seatOf = (name: string) => seats.find((seat) => seat.name === name);
@@ -579,21 +606,38 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     mat.rotation.set(flat, angle, 0);
     mat.position.set(slotAt.x, 0.006, slotAt.z);
 
-    const sprite = (map: ReturnType<typeof textures.avatar> | null, alphaTest = 0) =>
-      new Sprite(
-        new SpriteMaterial({ map, transparent: !alphaTest, alphaTest, depthWrite: !!alphaTest }),
-      );
-    const face = sprite(textures.avatar(person.name, person.avatar), 0.2);
-    const label = sprite(room ? null : textures.label(person.name, person.isAdmin));
+    const spot = new Mesh(
+      new PlaneGeometry(2.5 * size, 2.5 * size),
+      new MeshBasicMaterial({
+        map: textures.speck(),
+        color: palette.hues.amber,
+        transparent: true,
+        opacity: 0.6,
+        depthWrite: false,
+        blending: AdditiveBlending,
+      }),
+    );
+    spot.rotation.x = flat;
+    spot.position.set(slotAt.x, 0.008, slotAt.z);
+    spot.visible = false;
+
+    const token = tokens.create(hue, textures.avatar(person.name, person.avatar), size);
+    token.group.position.copy(direction).multiplyScalar(SEAT_R).setY(RAIL_Y);
+    token.group.visible = visible;
+    const label = new Sprite(
+      new SpriteMaterial({
+        map: room ? null : textures.label(person.name, person.isAdmin),
+        depthWrite: false,
+      }),
+    );
 
     label.scale.set(2 * size, 0.5 * size, 1);
     // Only the decorative lobby seats use a texture for their names.
     label.material.depthTest = false;
     label.center.set(0.5, 0.5 + LABEL_DROP / 0.5);
-    for (const part of [face, label]) part.position.copy(avatarAt);
-    face.visible = visible;
+    label.position.copy(avatarAt);
     label.visible = !room;
-    group.add(mat, face, label);
+    group.add(mat, spot, token.group, label);
     scene.add(group);
 
     return {
@@ -606,7 +650,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
       slotAt,
       group,
       mat,
-      face,
+      spot,
+      token,
       label,
 
       visible,
@@ -618,12 +663,14 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   function clearSeats() {
     for (const seat of seats) {
       seat.group.removeFromParent();
-      seat.group.traverse((part) => {
-        // Sprites share one geometry inside three, so only meshes free theirs.
-        if (part instanceof Mesh) part.geometry.dispose();
-        if (part instanceof Mesh || part instanceof Sprite) part.material.dispose();
-      });
+      seat.token.dispose();
+      seat.label.material.dispose();
+      for (const { geometry, material } of [seat.mat, seat.spot]) {
+        geometry.dispose();
+        material.dispose();
+      }
     }
+    dirtyShadow = true;
     seats = [];
     hoveredSeat = null;
   }
@@ -632,7 +679,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     textures.retainTable(
       new Set([
         felt.material.map,
-        ...seats.flatMap(({ face, label }) => [face.material.map, label.material.map]),
+        ...seats.flatMap(({ token, label }) => [token.face, label.material.map]),
       ]),
     );
   }
@@ -678,6 +725,35 @@ export function createTableScene(canvas: HTMLCanvasElement) {
         void fly(card, card.faceUp ? faceUpPose(seat) : slotPose(seat), 0.5, 0.2);
       }
     }
+    const admin = next.voters.find(({ isAdmin }) => isAdmin);
+    chips.moveDealer(admin ? (seatOf(admin.name)?.angle ?? null) : null);
+    lightDiscussion();
+  }
+
+  // ── Discussion ──
+
+  /** Raises the round's chips and lights whoever should speak. Null clears both. */
+  function showDiscussion(next: TableDiscussion | null) {
+    discussion = next;
+    if (!next) hoveredStack = null;
+    chips.display(next?.counts ?? [], room?.deck ?? [], next?.focus ?? null);
+    lightDiscussion();
+    settle();
+  }
+
+  function lightDiscussion() {
+    const lit = new Set(discussion?.names);
+    const isDim = (name: string) => !!discussion?.focus && !lit.has(name);
+    for (const seat of seats) {
+      seat.spot.visible = lit.has(seat.name);
+      seat.token.setDim(isDim(seat.name));
+    }
+    const shade = (card: Card, dim: boolean) => {
+      card.lit.color.setScalar(dim ? 0.35 : 1);
+      card.lit.emissiveIntensity = dim ? 0.1 : 0.32;
+    };
+    for (const card of hand) shade(card, false);
+    for (const [name, card] of played) shade(card, isDim(name));
   }
 
   const projected = new Vector3();
@@ -687,16 +763,17 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     const { innerWidth: w, innerHeight: h } = window;
     for (const seat of seats) {
       if (!seat.visible) continue;
-      projected.copy(seat.face.position).applyMatrix4(camera.matrixWorldInverse);
+      seat.token.centre(projected).applyMatrix4(camera.matrixWorldInverse);
       if (projected.z >= 0) continue;
       const radius =
-        (seat.face.scale.x * h * camera.projectionMatrix.elements[5]) / (-4 * projected.z);
+        (seat.token.radius * h * camera.projectionMatrix.elements[5]) / (-2 * projected.z);
       projected.applyMatrix4(camera.projectionMatrix);
       anchors.push({
         name: seat.name,
         x: ((1 + projected.x) * w) / 2,
         y: ((1 - projected.y) * h) / 2,
         radius,
+        far: Math.cos(seat.angle - cameraYaw()) < -0.3,
       });
     }
     handlers.onLabels(placeLabels(anchors, w, h, room.isVoter ? h * (w < h ? 0.27 : 0.23) : 12));
@@ -704,22 +781,28 @@ export function createTableScene(canvas: HTMLCanvasElement) {
 
   const towardCamera = new Vector3();
   function updateSeats(dt: number, time: number) {
+    const yaw = cameraYaw();
     for (const seat of seats) {
       if (!seat.visible) continue;
-      const { index, size } = seat;
+      const { index } = seat;
       const bob = still || room ? 0 : Math.sin(time * 1.5 + index * 1.3) * 0.07;
-      const target = seat === hoveredSeat ? 1 : 0;
+      const target = seat === hoveredSeat || seat.spot.visible ? 1 : 0;
       seat.hover += (target - seat.hover) * (still ? 1 : 1 - Math.exp(-dt * 12));
       seat.wobble = Math.max(0, seat.wobble - dt * 1.4);
       const wobble = still ? 0 : seat.wobble;
       const bounce = 0.22 * wobble * Math.abs(Math.sin(time * 18));
-      seat.face.scale.setScalar(1.25 * size * (1 + 0.14 * seat.hover + bounce));
-      seat.face.material.rotation = Math.sin(time * 26) * 0.35 * wobble;
-      seat.face.position.y = AVATAR_Y + bob + 0.15 * seat.hover;
+      seat.token.pose(
+        camera.position,
+        yaw,
+        bob + 0.15 * seat.hover,
+        1 + 0.12 * seat.hover + bounce,
+        Math.sin(time * 26) * 0.35 * wobble,
+      );
       if (room) continue;
-      // Keep lobby captions in front of the sprites.
-      towardCamera.copy(camera.position).sub(seat.face.position).setLength(0.05);
-      seat.label.position.copy(seat.face.position).add(towardCamera);
+      // Keep lobby captions in front of the tokens.
+      seat.token.centre(seat.label.position);
+      towardCamera.copy(camera.position).sub(seat.label.position).setLength(0.05);
+      seat.label.position.add(towardCamera);
     }
     // Brighten the viewer’s place when a card is over the felt.
     const own = seats.find((seat) => seat.isMe && !seat.visible);
@@ -771,6 +854,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
       }
     }
     syncCards(next);
+    for (const seat of seats) seat.token.setReady(played.has(seat.name));
+    lightDiscussion();
 
     if (next.revealed && !prev?.revealed) void reveal();
   }
@@ -856,6 +941,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     flipped = false;
     for (const [name, card] of played) if (name !== room?.me) discard(card);
     played.clear();
+    showDiscussion(null);
+    chips.moveDealer(null);
     highlightCard(null);
     for (const card of hand) discard(card);
     hand = [];
@@ -895,7 +982,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     }
     const [own] = seats;
     const hue = palette.hueOf(name);
-    own.face.material.map = textures.avatar(name, me.avatar);
+    own.token.setFace(textures.avatar(name, me.avatar), hue);
     own.label.material.map = textures.label(name, false);
     own.mat.material.map = textures.placeMat(hue, false);
     own.wobble = 0.6;
@@ -1027,7 +1114,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     );
     ray.setFromCamera(pointer, camera);
   }
-  function pick(event: PointerEvent): Card | Seat | null {
+  /** What is under the pointer; a string is the card a stack of chips stands for. */
+  function pick(event: PointerEvent): Hit {
     if (!room) return null;
     aim(event);
     ray.layers.set(HAND);
@@ -1037,16 +1125,15 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     const own = played.get(room.me);
     if (own && ray.intersectObject(own.group).length) return own;
     const shown = seats.filter((seat) => seat.visible);
-    const onFace = ray.intersectObjects(
-      shown.map((seat) => seat.face),
-      false,
-    )[0]?.object;
-    return shown.find((seat) => seat.face === onFace) ?? null;
+    const onToken = ray.intersectObjects(shown.map((seat) => seat.token.medal))[0];
+    const onStack = chips.pick(ray);
+    if (onStack && !(onToken && onToken.distance < onStack.distance)) return onStack.value;
+    return shown.find((seat) => seat.token.medal === onToken?.object.parent) ?? null;
   }
-  const isCard = (hit: Card | Seat | null): hit is Card => !!hit && "inHand" in hit;
+  const isCard = (hit: Hit): hit is Card => !!hit && typeof hit === "object" && "inHand" in hit;
 
   let focusedCard: Card | null = null;
-  let pressed: { id: number; x: number; y: number; hit: Card | Seat | null } | null = null;
+  let pressed: { id: number; x: number; y: number; hit: Hit } | null = null;
   let drag: { card: Card; valid: boolean; withdrawing: boolean; restore: () => void } | null = null;
   const listen = { signal: abort.signal };
   const tablePlane = new Plane(new Vector3(0, 1, 0), 0);
@@ -1139,11 +1226,13 @@ export function createTableScene(canvas: HTMLCanvasElement) {
       if (event.pointerType === "touch" || drag) return;
       const hit = pick(event);
       const card = isCard(hit) && room?.canVote ? hit : null;
-      const seat = hit && !isCard(hit) ? hit : null;
-      if (card === hoveredCard && seat === hoveredSeat) return;
+      const stack = typeof hit === "string" ? hit : null;
+      const seat = hit && typeof hit === "object" && !isCard(hit) ? hit : null;
+      if (card === hoveredCard && seat === hoveredSeat && stack === hoveredStack) return;
+      hoveredStack = stack;
       hoveredCard = card;
       hoveredSeat = seat;
-      canvas.style.cursor = hoveredCard ? "grab" : hoveredSeat ? "pointer" : "";
+      canvas.style.cursor = hoveredCard ? "grab" : hoveredSeat || hoveredStack ? "pointer" : "";
       settle();
     },
     listen,
@@ -1160,7 +1249,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
         : Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 6 && pick(event) === hit;
       cancelDrag();
       if (!valid || !hit) return;
-      if (isCard(hit)) {
+      if (typeof hit === "string") handlers?.onPickStack(hit);
+      else if (isCard(hit)) {
         if (room?.canVote) handlers?.onPlay(hit.value);
       } else handlers?.onPickMember(hit.name);
     },
@@ -1181,6 +1271,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     () => {
       hoveredCard = null;
       hoveredSeat = null;
+      hoveredStack = null;
       if (!drag) canvas.style.cursor = "";
       settle();
     },
@@ -1266,6 +1357,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     timeline.advance(dt);
     updateHand(dt);
     updateSeats(dt, now / 1000);
+    chips.orient(cameraYaw());
     if (focusedCard) {
       outline.layers.set(focusedCard.inHand || drag?.card === focusedCard ? HAND : WORLD);
       outline.position.z = focusedCard.inHand || focusedCard.faceUp ? -0.016 : 0.016;
@@ -1306,6 +1398,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     controls.dispose();
     clearRoom();
     clearSeats();
+    chips.dispose();
+    tokens.dispose();
     scene.traverse((part) => {
       if (part instanceof Sprite) {
         part.material.dispose();
@@ -1332,6 +1426,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
       handlers = next;
     },
     setRoom,
+    showDiscussion,
     showLobby,
     showResults,
     takeSeat,

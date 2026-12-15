@@ -2,13 +2,20 @@
 import { computed } from "vue";
 import ChevronDownIcon from "@primeicons/vue/chevron-down";
 import { deckTone, toneColor } from "@/modules/deckTone";
-import type { Estimate, RoundResult } from "@/modules/roundResult";
+import type { DiscussionFocus, Estimate, RoundResult } from "@/modules/roundResult";
+import type { RoomMember } from "@/modules/roomState";
 
 /** The panel that slides in once the cards are over: what the round says. */
-const props = defineProps<{ result: RoundResult; cards: readonly string[]; canReset: boolean }>();
+const props = defineProps<{
+  result: RoundResult;
+  cards: readonly string[];
+  members: readonly RoomMember[];
+  focus: DiscussionFocus | null;
+  canReset: boolean;
+}>();
 /** Down to the headline, so the people behind the panel can be seen. */
 const minimized = defineModel<boolean>("minimized", { default: false });
-const emit = defineEmits<{ newRound: [] }>();
+const emit = defineEmits<{ newRound: []; pick: [focus: DiscussionFocus] }>();
 
 const tone = (card: string) => toneColor(deckTone(card, props.cards));
 const mostPlayed = computed(() => Math.max(1, ...props.result.counts.map(({ count }) => count)));
@@ -19,10 +26,26 @@ const advice = computed(() => {
   if (consensus) return "Everyone agrees. Lock it in and move on.";
   if (estimates === 1) return "Only one estimate on the table.";
   if (spread <= 1) return "Close. A quick chat should settle it.";
-  const who = ({ name, point, isCurrentUser }: Estimate) =>
-    `${isCurrentUser ? "yourself" : name} (${point})`;
-  return `Wide spread. Hear from ${who(low)} and ${who(high)}.`;
+  return "Wide spread. Ask each end why.";
 });
+
+/** The two people to hear from, when the spread is worth talking through. */
+const speakers = computed(() => {
+  const { spread, low, high } = props.result;
+  return spread > 1 && low && high
+    ? [
+        { label: "Lowest", ...low },
+        { label: "Highest", ...high },
+      ]
+    : [];
+});
+const called = ({ name, isCurrentUser }: Pick<Estimate, "name" | "isCurrentUser">) =>
+  isCurrentUser ? "You" : name;
+const votersOf = (value: string) =>
+  props.members
+    .filter(({ point }) => point === value)
+    .map(called)
+    .join(", ");
 </script>
 
 <template>
@@ -64,15 +87,40 @@ const advice = computed(() => {
             }}</span>
           </div>
           <div class="distribution">
-            <div v-for="{ value, count } in result.counts" :key="value" class="row">
+            <button
+              v-for="{ value, count } in result.counts"
+              :key="value"
+              type="button"
+              class="row"
+              :aria-pressed="focus?.value === value && !focus.name"
+              :aria-label="`${value}: ${count} ${count === 1 ? 'vote' : 'votes'}, ${votersOf(value)}`"
+              :title="votersOf(value)"
+              @click="emit('pick', { value })"
+            >
               <span class="card" :style="{ color: tone(value) }">{{ value }}</span>
               <span class="track" aria-hidden="true">
                 <i :style="{ width: `${(count / mostPlayed) * 100}%`, background: tone(value) }" />
               </span>
               <span>{{ count }}</span>
-            </div>
+              <span v-if="focus?.value === value && !focus.name" class="names">{{
+                votersOf(value)
+              }}</span>
+            </button>
           </div>
           <p class="advice">{{ advice }}</p>
+          <div v-if="speakers.length" class="speakers">
+            <button
+              v-for="speaker in speakers"
+              :key="speaker.label"
+              type="button"
+              class="speaker"
+              :aria-pressed="focus?.name === speaker.name"
+              @click="emit('pick', { value: speaker.point, name: speaker.name })"
+            >
+              <span class="over">{{ speaker.label }} · {{ speaker.point }}</span>
+              <span class="speaker-name">{{ called(speaker) }}</span>
+            </button>
+          </div>
           <button v-if="canReset" class="btn btn-amber" type="button" @click="emit('newRound')">
             New round
           </button>
@@ -118,7 +166,7 @@ const advice = computed(() => {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.7rem;
   min-width: min(16.6rem, calc(100vw - 4.5rem));
   padding-top: 0.6rem;
 }
@@ -216,15 +264,69 @@ const advice = computed(() => {
 .distribution {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.1rem;
+}
+
+.row,
+.speaker {
+  border: 1px solid transparent;
+  border-radius: 0.6rem;
+  background: transparent;
+  color: var(--p-surface-300);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--p-surface-800);
+  }
+
+  &[aria-pressed="true"] {
+    border-color: var(--p-amber-400);
+    background: color-mix(in srgb, var(--p-amber-400) 12%, transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--p-primary-color);
+    outline-offset: -2px;
+  }
+}
+
+.names {
+  grid-column: 2 / -1;
+  overflow-wrap: anywhere;
+}
+
+.speakers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.speaker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.35rem 0.65rem;
+  border-color: var(--p-surface-700);
+}
+
+.speaker-name {
+  overflow: hidden;
+  color: var(--p-text-color);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .row {
   display: grid;
   grid-template-columns: 2.4rem 1fr 1.2rem;
   align-items: center;
-  gap: 0.55rem;
-  color: var(--p-surface-300);
+  gap: 0.2rem 0.55rem;
+  padding: 0.2rem 0.4rem;
   font-size: 0.8rem;
 }
 

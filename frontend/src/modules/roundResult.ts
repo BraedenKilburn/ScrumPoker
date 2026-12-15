@@ -67,3 +67,22 @@ export function roundResult(members: readonly RoomMember[], cards: readonly stri
     estimates: estimates.length,
   };
 }
+
+/** What the team is looking at: everyone on a card, or one person who played it. */
+export type DiscussionFocus = { value: string; name?: string };
+
+/**
+ * Who to light up: the people in focus or, with nothing picked, everyone at
+ * either end of a wide spread. Empty once nobody matches the focus any more.
+ */
+export function discussionHighlights(
+  { spread, low, high }: RoundResult,
+  members: readonly RoomMember[],
+  focus: DiscussionFocus | null,
+): string[] {
+  const speaks = ({ name, point }: RoomMember) =>
+    focus
+      ? point === focus.value && (focus.name === undefined || name === focus.name)
+      : spread > 1 && point != null && (point === low?.point || point === high?.point);
+  return members.filter(speaks).map(({ name }) => name);
+}

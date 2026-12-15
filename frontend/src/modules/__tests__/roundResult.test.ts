@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decks } from "@shared/types";
-import { roundResult } from "@/modules/roundResult";
+import { discussionHighlights, roundResult } from "@/modules/roundResult";
 
 const fibonacci = decks.fibonacci.cards;
 const votes = (...points: (string | undefined)[]) =>
@@ -61,5 +61,31 @@ describe("roundResult", () => {
       low: null,
       high: null,
     });
+  });
+});
+
+describe("discussionHighlights", () => {
+  const highlight = (
+    members: ReturnType<typeof votes>,
+    focus: Parameters<typeof discussionHighlights>[2] = null,
+  ) => discussionHighlights(roundResult(members, fibonacci), members, focus);
+
+  it("lights everyone at either end of a wide spread, but not an unsure vote", () => {
+    expect(highlight(votes("3", "3", "5", "13", "?", undefined))).toEqual([
+      "member0",
+      "member1",
+      "member3",
+    ]);
+  });
+
+  it("lights nobody when the estimates are close", () => {
+    expect(highlight(votes("3", "5"))).toEqual([]);
+  });
+
+  it("follows a picked card or person, and lets go once they change their vote", () => {
+    const members = votes("3", "5", "5");
+    expect(highlight(members, { value: "5" })).toEqual(["member1", "member2"]);
+    expect(highlight(members, { value: "5", name: "member2" })).toEqual(["member2"]);
+    expect(highlight(members, { value: "3", name: "member2" })).toEqual([]);
   });
 });

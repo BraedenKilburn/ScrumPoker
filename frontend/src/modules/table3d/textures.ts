@@ -169,7 +169,8 @@ export function createTextures(palette: Palette, anisotropy: number) {
     const hue = palette.hueOf(name);
     return cached(`avatar:${hue}:${emoji ? "emoji" : "initials"}:${face}`, () => {
       const { canvas, g } = makeCanvas(256, 256);
-      roundRect(g, 12, 12, 232, 232, 52);
+      g.beginPath();
+      g.arc(128, 128, 126, 0, Math.PI * 2);
       if (emoji) {
         g.fillStyle = mix(hue, "#18181b", 0.2);
         g.fill();
@@ -186,6 +187,39 @@ export function createTextures(palette: Palette, anisotropy: number) {
         g.font = `800 92px ${MONO}`;
         g.fillText(face, 128, 136);
       }
+      return canvas;
+    });
+  }
+
+  function chip(value: string, tone: string) {
+    return cached(`chip:${tone}:${value}`, () => {
+      const { canvas, g } = makeCanvas(256, 256);
+      g.fillStyle = tone;
+      g.fillRect(0, 0, 256, 256);
+      g.fillStyle = INK;
+      g.fillRect(0, 224, 256, 4);
+      g.fillRect(0, 252, 256, 4);
+      g.fillStyle = "#fff8e8";
+      // Each inlay runs on from its spot on the face: centred on the same
+      // eighth of the turn, and as wide there as the spot is at the rim.
+      const inlay = (Math.asin(15 / 128) / Math.PI) * 256;
+      for (let i = 0; i <= 8; i++) g.fillRect(i * 32 - inlay / 2, 228, inlay, 24);
+      g.save();
+      g.scale(1, 7 / 8);
+      g.translate(128, 128);
+      for (let i = 0; i < 8; i++) {
+        g.fillRect(-15, -128, 30, 25);
+        g.rotate(Math.PI / 4);
+      }
+      g.beginPath();
+      g.arc(0, 0, 92, 0, Math.PI * 2);
+      g.strokeStyle = INK;
+      g.lineWidth = 5;
+      g.stroke();
+      g.fillStyle = INK;
+      g.font = `800 ${value.length === 1 ? 132 : 96}px ${FONT}`;
+      g.fillText(value, 0, 4, 160);
+      g.restore();
       return canvas;
     });
   }
@@ -312,6 +346,7 @@ export function createTextures(palette: Palette, anisotropy: number) {
 
   return {
     avatar,
+    chip,
     cardBack,
     cardFront,
     dispose,
