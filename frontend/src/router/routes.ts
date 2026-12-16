@@ -3,11 +3,20 @@ import type { RouteRecordRaw } from "vue-router";
 import { useRootStore } from "@/stores/root";
 import HomeView from "@/views/HomeView.vue";
 
-const roomView: AsyncComponentLoader = () => import("@/views/RoomView.vue");
+// Download the toast host alongside the view so even early socket errors
+// have a listener. This also warms it during the classic room prefetch.
+function withToast(load: AsyncComponentLoader): AsyncComponentLoader {
+  return async () => {
+    const [view] = await Promise.all([load(), import("primevue/toast")]);
+    return view;
+  };
+}
+
+const roomView = withToast(() => import("@/views/RoomView.vue"));
 const deckChooserView: AsyncComponentLoader = () => import("@/views/DeckChooserView.vue");
 const table3DView: AsyncComponentLoader = () => import("@/views/Table3DView.vue");
 const table3DLobby: AsyncComponentLoader = () => import("@/views/Table3DLobby.vue");
-const table3DRoom: AsyncComponentLoader = () => import("@/views/Table3DRoom.vue");
+const table3DRoom = withToast(() => import("@/views/Table3DRoom.vue"));
 const NotFoundView: AsyncComponentLoader = () => import("@/views/NotFoundView.vue");
 
 const intentEvents = ["pointerdown", "keydown"] as const;

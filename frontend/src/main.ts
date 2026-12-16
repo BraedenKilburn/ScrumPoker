@@ -7,12 +7,9 @@ import { bootAppearance } from "@/composables/useAppearance";
 
 import PrimeVue from "primevue/config";
 import { laraPreset } from "@/modules/themePreset";
-// Self-hosted Open Sans. Deliberately not <link rel="preload">ed: under real
-// slow-4G throttling each preloaded face delayed first paint ~270ms by
-// competing with the entry bundle, which this SPA needs before it paints at
-// all; `font-display: swap` already keeps text visible meanwhile.
+// Let the browser synthesize italic emphasis from the normal face. A dedicated
+// italic face costs another 50 kB on first load for one word in the headline.
 import "@fontsource-variable/open-sans/wght.css";
-import "@fontsource-variable/open-sans/wght-italic.css";
 import FloatLabel from "primevue/floatlabel";
 import InputText from "primevue/inputtext";
 import Button from "primevue/button";
@@ -44,5 +41,8 @@ app.component("FloatLabel", FloatLabel);
 app.component("InputText", InputText);
 app.component("VButton", Button);
 
-app.mount("#app");
-prefetchRoomViews();
+// Mounting replaces the HTML loader. Keep it through lazy route downloads.
+router.isReady().then(() => {
+  app.mount("#app");
+  prefetchRoomViews();
+});
