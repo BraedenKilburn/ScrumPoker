@@ -198,7 +198,7 @@ const spectatorsOpen = computed(() => spectatorsExpanded.value || !spectatorOver
      however far the list scrolls. */
   .voter-scroll {
     position: relative;
-    max-height: clamp(10rem, calc(100vh - 30rem), 24rem);
+    max-height: clamp(10rem, calc(100dvh - 30rem), 24rem);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;

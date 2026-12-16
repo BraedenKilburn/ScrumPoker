@@ -62,6 +62,8 @@ const submitLabel = computed(() => {
 
 function submit() {
   if (!username.value) return;
+  // Put a phone's keyboard away now, so the table is measured without it.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   store.setUsername(username.value);
   const id = normalizeRoomId(roomId.value) || generateRoomId();
   // Safe to send for a room that turns out to exist: the server ignores it.

@@ -149,7 +149,7 @@ function confirm() {
 .deck-chooser {
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - var(--nav-height) - var(--footer-height));
+  min-height: calc(100dvh - var(--nav-height) - var(--footer-height));
   background: var(--p-content-background);
   color: var(--p-text-color);
 

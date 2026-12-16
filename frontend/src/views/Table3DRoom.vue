@@ -154,6 +154,9 @@ function updateLabels(next: Plate[]) {
 }
 const dragState = ref<"play" | "withdraw" | "cancel" | null>(null);
 const shortcuts = ref(localStorage.getItem("table-shortcuts") !== "off");
+/** A touch screen has no keys to press, so its hints leave them out. */
+const touch = matchMedia("(pointer: coarse)").matches;
+const keyHints = computed(() => shortcuts.value && !touch);
 const savedCamera = localStorage.getItem("table-camera");
 const preset = ref<Preset>(presets.find((value) => value === savedCamera) ?? "Auto");
 watch(preset, (value) => {
@@ -258,18 +261,18 @@ const hint = computed(() => {
   if (votesVisible.value || !(isVoter.value || isSpectator.value)) return "";
   if (allIn.value) {
     return isAdmin.value
-      ? shortcuts.value
+      ? keyHints.value
         ? "Everyone's in. Press R or hit Reveal."
         : "Everyone's in. Select Reveal."
       : `Everyone's in. Waiting for ${adminUsername.value} to reveal.`;
   }
-  if (isSpectator.value) return "You're watching. Click a teammate to throw a reaction.";
+  if (isSpectator.value) return "You're watching. Tap a teammate to throw a reaction.";
   if (votesLocked.value) return "The votes are locked.";
   if (!pointEstimate.value)
-    return shortcuts.value
+    return keyHints.value
       ? "Tap a card, drag it to the felt, or type its number."
       : "Tap a card or drag it to the felt.";
-  return "Click another card to change your vote or your played card to withdraw.";
+  return "Tap another card to change, or your played card to withdraw.";
 });
 
 // ── Reactions ──
@@ -335,6 +338,16 @@ watch(
   () => cardsTurned.value && !resultsMinimized.value,
   (open) => props.scene.showResults(open),
 );
+// Both open over the same part of a phone's table, so only one does at a time.
+watch(
+  () => cardsTurned.value && !resultsMinimized.value,
+  (open) => {
+    if (open && phone.matches) reactionsMinimized.value = true;
+  },
+);
+watch(reactionsMinimized, (minimized) => {
+  if (!minimized && phone.matches) resultsMinimized.value = true;
+});
 const settingsOpen = ref(false);
 const settingsButton = useTemplateRef("settingsButton");
 const spectatorNames = computed(() => spectatorMembers.value.map(({ name }) => name).join(", "));
@@ -346,6 +359,11 @@ function confirmDeck(next: DeckId) {
 
 function resetView() {
   void props.scene.takeSeat(isVoter.value);
+}
+
+function resetFromSettings() {
+  settingsOpen.value = false;
+  resetView();
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -465,7 +483,7 @@ onBeforeRouteLeave(() => {
         <button
           v-if="!votesVisible"
           ref="revealButton"
-          class="btn btn-primary"
+          class="btn btn-primary round-action"
           :class="{ pulse: allIn }"
           type="button"
           aria-label="Reveal"
@@ -473,25 +491,25 @@ onBeforeRouteLeave(() => {
           @click="reveal"
         >
           <EyeIcon class="pi" aria-hidden="true" />
-          <span class="wide-only">Reveal</span>
+          <span>Reveal</span>
         </button>
         <button
           v-else
-          class="btn btn-amber pulse"
+          class="btn btn-amber round-action pulse"
           type="button"
           aria-label="New round"
           :disabled="!isConnected"
           @click="newRound"
         >
           <RefreshIcon class="pi" aria-hidden="true" />
-          <span class="wide-only">New round</span>
+          <span>New round</span>
         </button>
       </template>
       <button
-        class="btn btn-ghost btn-icon"
+        class="btn btn-ghost btn-icon reset-view"
         type="button"
         aria-label="Reset camera view"
-        :title="shortcuts ? 'Reset view (V)' : 'Reset view'"
+        :title="keyHints ? 'Reset view (V)' : 'Reset view'"
         @click="resetView"
       >
         <BullseyeIcon class="pi" aria-hidden="true" />
@@ -550,7 +568,7 @@ onBeforeRouteLeave(() => {
         :aria-label="`React with ${reactionLabels[emoji]}`"
         :aria-pressed="reaction === emoji"
         :disabled="!canReact"
-        title="React. Click a teammate to throw it at them."
+        title="React. Tap a teammate to throw it at them."
         @click="chooseReaction(emoji)"
       >
         {{ emoji }}
@@ -617,21 +635,21 @@ onBeforeRouteLeave(() => {
           Tap a card or drag it onto the felt. To withdraw, tap your played card or drag it back
           into your hand.
         </li>
-        <li v-if="shortcuts && isVoter">
+        <li v-if="keyHints && isVoter">
           Type the value (<kbd>1</kbd> <kbd>3</kbd> for 13), <kbd>?</kbd> for unsure, or a position
           for sizes (<kbd>1</kbd> for XS).
         </li>
-        <li v-if="isAdmin && shortcuts"><kbd>R</kbd> reveals, <kbd>N</kbd> starts a new round.</li>
+        <li v-if="isAdmin && keyHints"><kbd>R</kbd> reveals, <kbd>N</kbd> starts a new round.</li>
         <li v-if="!isAdmin">{{ adminUsername }} runs the room and reveals the votes.</li>
         <li>
           Choose a camera in Settings. In Auto, Seated or Free orbit, drag to orbit and pinch or
-          scroll to zoom. <span v-if="shortcuts">Press <kbd>V</kbd> to reset.</span>
+          scroll to zoom. <span v-if="keyHints">Press <kbd>V</kbd> to reset.</span>
         </li>
         <li>
-          After a reveal, every chip is a vote. Click a stack to see who played that card. The
+          After a reveal, every chip is a vote. Tap a stack to see who played that card. The
           <strong>D</strong> button sits by whoever runs the room.
         </li>
-        <li>Click a reaction on the left to react. Click a teammate to throw it at them.</li>
+        <li>Tap a reaction on the left to react. Tap a teammate to throw it at them.</li>
       </ul>
     </div>
 
@@ -661,7 +679,12 @@ onBeforeRouteLeave(() => {
             <option v-for="option in presets" :key="option">{{ option }}</option>
           </select>
         </label>
-        <label class="table-option"
+        <!-- Phones have no room for this one in the header. -->
+        <div class="table-option reset-option">
+          Camera position
+          <button type="button" class="reset-button" @click="resetFromSettings">Reset view</button>
+        </div>
+        <label v-if="!touch" class="table-option"
           >Keyboard shortcuts <input v-model="shortcuts" type="checkbox"
         /></label>
       </template>
@@ -701,6 +724,10 @@ onBeforeRouteLeave(() => {
   z-index: 3;
   overflow: hidden;
   pointer-events: none;
+  /* A long press or a drag here is never a text selection. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 
   .top,
   .reactions,
@@ -966,7 +993,7 @@ onBeforeRouteLeave(() => {
   top: var(--below-top);
   right: var(--edge);
   width: min(19rem, calc(100vw - 2 * var(--edge)));
-  max-height: calc(100vh - 6rem);
+  max-height: calc(100dvh - var(--below-top) - var(--edge));
 }
 
 .help {
@@ -1036,6 +1063,14 @@ onBeforeRouteLeave(() => {
       width: 2.25rem;
       height: 2.25rem;
       padding: 0;
+    }
+
+    /* The admin's main control keeps its name, not just an icon. */
+    .round-action {
+      flex-shrink: 0;
+      width: auto;
+      padding-inline: 0.7rem;
+      font-size: 0.82rem;
     }
   }
 
@@ -1141,9 +1176,27 @@ onBeforeRouteLeave(() => {
 }
 .table-option {
   display: flex;
+  gap: 0.75rem;
   justify-content: space-between;
   align-items: center;
   font-weight: 600;
+}
+.reset-option {
+  display: none;
+}
+@media (max-width: 640px) {
+  .reset-option {
+    display: flex;
+  }
+}
+.reset-button {
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--p-content-border-color);
+  border-radius: 0.5rem;
+  background: var(--p-surface-800);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 .table-option select {
   background: var(--p-surface-800);
@@ -1231,6 +1284,8 @@ onBeforeRouteLeave(() => {
 
   .top .watching,
   .top .count .dot,
+  .top .reset-view,
+  .round-action .pi,
   .room-chip .pi {
     display: none;
   }
@@ -1260,6 +1315,17 @@ onBeforeRouteLeave(() => {
   .reactions:not(.minimized) > * {
     flex-shrink: 0;
   }
+  .reactions:not(.minimized) .toggle {
+    position: sticky;
+    bottom: 0;
+    background: var(--p-surface-900);
+  }
+  /* These open over the cards, so what is under them must not read through. */
+  .room .help,
+  .room .result-panel,
+  .room .reactions:not(.minimized) {
+    background: color-mix(in srgb, var(--surface-panel) 95%, transparent);
+  }
   .room .result-panel {
     top: auto;
     bottom: 0;
@@ -1287,8 +1353,17 @@ onBeforeRouteLeave(() => {
   .feed > div:not(:last-child) {
     display: none;
   }
-  .room:has(.my-vote, .result-panel) .feed {
+  .room:has(.my-vote) .feed {
     top: 7.5rem;
+  }
+  /* After a reveal the hint's place is free, and the far seats stay in view. */
+  .room:has(.result-panel) .feed {
+    top: auto;
+    right: 50%;
+    bottom: 27%;
+    width: max-content;
+    max-width: 95vw;
+    transform: translateX(50%);
   }
   .hint {
     bottom: 27%;
@@ -1325,6 +1400,10 @@ onBeforeRouteLeave(() => {
   .top .btn {
     width: 1.9rem;
     height: 2rem;
+  }
+  .top .round-action {
+    width: auto;
+    padding-inline: 0.5rem;
   }
   .top {
     gap: 0.1rem;

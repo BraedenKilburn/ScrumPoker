@@ -57,7 +57,7 @@
 
 body {
   margin: 0;
-  min-height: 100vh;
+  min-height: 100dvh;
   background-color: var(--surface-page);
   color: var(--p-text-color);
 }
@@ -67,7 +67,7 @@ body {
   /* clip (not hidden) — hidden turns #app into a scroll container,
      which breaks position: sticky in every view */
   overflow-x: clip;
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .p-toast-top-right {
@@ -83,6 +83,14 @@ body {
 
   .p-toast-message {
     width: 100%;
+  }
+}
+
+/* iOS zooms the page into a focused field whose text is under 16px, and stays
+   zoomed after it loses focus, leaving fixed layouts cut off on every side. */
+@media (pointer: coarse) {
+  input.p-inputtext:not(.p-inputtext-lg) {
+    font-size: 16px;
   }
 }
 

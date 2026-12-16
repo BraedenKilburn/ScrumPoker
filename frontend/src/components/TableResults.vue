@@ -353,6 +353,17 @@ const votersOf = (value: string) =>
   overflow-wrap: anywhere;
 }
 
+/* On a phone the full pill reaches over the people across the table. */
+@media (max-width: 640px) {
+  .results.minimized .headline span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
