@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "vite",
     "preview": "vite preview",
-    "build": "vite build",
+    "build": "vite build && vite build --ssr src/prerender.ts --outDir node_modules/.tmp/ssr && bun prerender.mjs",
     "type-check": "vue-tsc --build",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -1,9 +1,11 @@
-import { createRouter, createWebHistory } from "vue-router";
+import { createRouter, createMemoryHistory, createWebHistory } from "vue-router";
 import routes from "@/router/routes";
 
-const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
-  routes,
-});
-
-export default router;
+export function createPokerRouter() {
+  return createRouter({
+    history: import.meta.env.SSR
+      ? createMemoryHistory()
+      : createWebHistory(import.meta.env.BASE_URL),
+    routes,
+  });
+}

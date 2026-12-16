@@ -65,6 +65,25 @@
           transform: rotate(1turn);
         }
       }
+      /* The homepage is already visible, but its controls are not live yet. */
+      #startup.compact {
+        inset: auto 1rem 1rem auto;
+        z-index: 1;
+        grid-template-columns: auto auto;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.6rem 1rem;
+        border: 1px solid #10b98180;
+        border-radius: 1rem;
+        font-size: 0.875rem;
+      }
+      #startup.compact::before {
+        width: 1rem;
+        height: 1rem;
+      }
+      #startup.compact a {
+        grid-column: 1 / -1;
+      }
       #startup a {
         color: inherit;
       }
@@ -72,6 +91,7 @@
   </head>
   <body>
     <div id="app">
+      <template id="home-preview"><!--prerender-home--></template>
       <div id="startup" role="status">
         <span>Loading Scrum Poker…</span>
         <a href="" hidden>Taking a while? Reload</a>
@@ -86,6 +106,15 @@
       Enable JavaScript to use Scrum Poker.
     </noscript>
     <script>
+      // Static hosting serves this file for every route. Only activate the
+      // production preview on Home, never on a room link or in the dev shell.
+      const preview = document.getElementById("home-preview");
+      if (location.pathname === "/" && preview.content.firstElementChild) {
+        document.getElementById("startup").classList.add("compact");
+        // PrimeVue reuses these styles after Vue replaces the inert markup.
+        document.head.append(...preview.content.querySelectorAll("style"));
+        preview.replaceWith(preview.content);
+      }
       setTimeout(function () {
         var reload = document.querySelector("#startup a");
         if (reload) reload.hidden = false;
