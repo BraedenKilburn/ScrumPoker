@@ -57,8 +57,10 @@ function setup(reduced = true) {
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
   vi.stubGlobal("document", { hidden: false, addEventListener() {} });
   vi.stubGlobal("matchMedia", () => ({ matches: reduced, addEventListener() {} }));
-  vi.stubGlobal("window", { innerWidth: 800, innerHeight: 600, addEventListener() {} });
+  vi.stubGlobal("window", { addEventListener() {} });
   const table = createTableScene({
+    clientWidth: 800,
+    clientHeight: 600,
     addEventListener() {},
     style: {},
   } as unknown as HTMLCanvasElement);

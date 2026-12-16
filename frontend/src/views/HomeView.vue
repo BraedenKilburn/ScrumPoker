@@ -267,7 +267,7 @@ const disabled = computed(() => !username.value || submitting.value);
      this gap above the footer instead of bumping into it. */
   --home-pad-y: 2rem;
 
-  min-height: calc(100vh - var(--nav-height) - var(--footer-height));
+  min-height: calc(100dvh - var(--nav-height) - var(--footer-height));
   padding: var(--home-pad-y) clamp(1rem, 3vw, 3rem);
   box-sizing: border-box;
 }
@@ -278,7 +278,7 @@ const disabled = computed(() => !username.value || submitting.value);
   align-items: center;
   gap: clamp(3rem, 8vw, 8rem);
   max-width: 82rem;
-  min-height: calc(100vh - var(--nav-height) - var(--footer-height) - 2 * var(--home-pad-y));
+  min-height: calc(100dvh - var(--nav-height) - var(--footer-height) - 2 * var(--home-pad-y));
   margin: 0 auto;
 }
 

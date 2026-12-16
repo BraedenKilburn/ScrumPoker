@@ -39,10 +39,10 @@ const isFullScreen = computed(() => !!route.meta.fullScreen);
 
 <style scoped>
 .main {
-  min-height: calc(100vh - var(--nav-height) - var(--footer-height));
+  min-height: calc(100dvh - var(--nav-height) - var(--footer-height));
 }
 
 .main--no-nav {
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 </style>

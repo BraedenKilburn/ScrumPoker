@@ -756,11 +756,17 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     for (const [name, card] of played) shade(card, isDim(name));
   }
 
+  /** The canvas's own size: iOS shrinks window.innerWidth while the page is
+   * zoomed, but the canvas and the labels over it keep their layout size. */
+  function viewport() {
+    return { w: Math.max(1, canvas.clientWidth), h: Math.max(1, canvas.clientHeight) };
+  }
+
   const projected = new Vector3();
   function projectSeats() {
     if (!room || !handlers) return;
     const anchors: Anchor[] = [];
-    const { innerWidth: w, innerHeight: h } = window;
+    const { w, h } = viewport();
     for (const seat of seats) {
       if (!seat.visible) continue;
       seat.token.centre(projected).applyMatrix4(camera.matrixWorldInverse);
@@ -1023,7 +1029,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   let preset: Preset = "Auto";
   let panel = false;
   function layout(voter: boolean) {
-    return cameraLayout(preset, window.innerWidth, window.innerHeight, voter, panel);
+    const { w, h } = viewport();
+    return cameraLayout(preset, w, h, voter, panel);
   }
 
   async function takeSeat(isVoter: boolean, seconds = 0.65, next: Preset = preset) {
@@ -1294,7 +1301,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
 
   // ── Loop ──
   function frameCamera() {
-    const { innerWidth: w, innerHeight: h } = window;
+    const { w, h } = viewport();
     camera.aspect = w / h;
     const { offsetX, offsetY, distance } = layout(!!room?.isVoter);
     if (room) camera.setViewOffset(w, h, offsetX, offsetY, w, h);
@@ -1308,7 +1315,8 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   }
   function resize() {
     cancelDrag();
-    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    const { w, h } = viewport();
+    renderer.setSize(w, h, false);
     frameCamera();
     if (room) void takeSeat(room.isVoter, 0);
     layoutHand();

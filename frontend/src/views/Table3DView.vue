@@ -88,12 +88,21 @@ onBeforeUnmount(() => {
 <!-- Unscoped but nested under .table-3d: the pieces the lobby, the room and
      the results panel share. -->
 <style>
+/* Nothing to scroll behind the table: a drag must not move the page on iOS. */
+html:has(.table-3d) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 .table-3d {
   position: fixed;
   inset: 0;
   overflow: hidden;
   background: var(--p-surface-950);
   color: var(--p-text-color);
+  /* Quick taps on the controls are taps, not a double-tap zoom. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 
   .table-canvas {
     position: absolute;
