@@ -29,9 +29,97 @@
         if (meta) meta.content = dark ? "#18181b" : "#f1f5f9";
       })();
     </script>
+    <style>
+      #startup {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 1rem;
+        background: #f1f5f9;
+        color: #334155;
+        font:
+          600 1rem system-ui,
+          sans-serif;
+      }
+      .p-dark #startup {
+        background: #18181b;
+        color: #e2e8f0;
+      }
+      #startup::before {
+        content: "";
+        width: 2rem;
+        height: 2rem;
+        border: 3px solid #10b98140;
+        border-top-color: #059669;
+        border-radius: 50%;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #startup::before {
+          animation: startup-spin 0.85s linear infinite;
+        }
+      }
+      @keyframes startup-spin {
+        to {
+          transform: rotate(1turn);
+        }
+      }
+      /* The homepage is already visible, but its controls are not live yet. */
+      #startup.compact {
+        inset: auto 1rem 1rem auto;
+        z-index: 1;
+        grid-template-columns: auto auto;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.6rem 1rem;
+        border: 1px solid #10b98180;
+        border-radius: 1rem;
+        font-size: 0.875rem;
+      }
+      #startup.compact::before {
+        width: 1rem;
+        height: 1rem;
+      }
+      #startup.compact a {
+        grid-column: 1 / -1;
+      }
+      #startup a {
+        color: inherit;
+      }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <template id="home-preview"><!--prerender-home--></template>
+      <div id="startup" role="status">
+        <span>Loading Scrum Poker…</span>
+        <a href="" hidden>Taking a while? Reload</a>
+      </div>
+    </div>
+    <noscript>
+      <style>
+        #startup {
+          display: none;
+        }
+      </style>
+      Enable JavaScript to use Scrum Poker.
+    </noscript>
+    <script>
+      // Static hosting serves this file for every route. Only activate the
+      // production preview on Home, never on a room link or in the dev shell.
+      const preview = document.getElementById("home-preview");
+      if (location.pathname === "/" && preview.content.firstElementChild) {
+        document.getElementById("startup").classList.add("compact");
+        // PrimeVue reuses these styles after Vue replaces the inert markup.
+        document.head.append(...preview.content.querySelectorAll("style"));
+        preview.replaceWith(preview.content);
+      }
+      setTimeout(function () {
+        var reload = document.querySelector("#startup a");
+        if (reload) reload.hidden = false;
+      }, 10000);
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

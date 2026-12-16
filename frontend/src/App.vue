@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, provide, onBeforeUnmount, watch } from "vue";
+import { computed, defineAsyncComponent, provide, onBeforeUnmount, ref, watch } from "vue";
 import { createRoomLifetime, roomLifetime } from "@/composables/roomLifetime";
 import { useRoute } from "vue-router";
 import GlobalNavbar from "@/components/GlobalNavbar.vue";
 import GlobalFooter from "@/components/GlobalFooter.vue";
 
-// Toasts only fire from a room session, well after first paint, so the
-// Toast component loads in its own chunk instead of the entry bundle.
+// Keep the host alive after the first room so notices survive navigation home.
+const hasVisitedRoom = ref(false);
 const Toast = defineAsyncComponent(() => import("primevue/toast"));
 
 const route = useRoute();
@@ -17,9 +17,10 @@ watch(
   () => route.fullPath,
   () => {
     const inRoom = route.name === "Room" || route.name === "Table3DRoom";
+    if (inRoom) hasVisitedRoom.value = true;
     rooms.leaveUnless(inRoom ? String(route.params.id) : undefined);
   },
-  { flush: "sync" },
+  { flush: "sync", immediate: true },
 );
 onBeforeUnmount(() => rooms.leaveUnless());
 // Room views fill the window and bring their own header.
@@ -34,7 +35,7 @@ const isFullScreen = computed(() => !!route.meta.fullScreen);
     :class="{ 'main--no-nav': isFullScreen }"
   />
   <GlobalFooter v-if="!isFullScreen" />
-  <Toast />
+  <Toast v-if="hasVisitedRoom" />
 </template>
 
 <style scoped>

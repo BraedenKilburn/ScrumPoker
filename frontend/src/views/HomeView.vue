@@ -28,12 +28,19 @@ import SpinnerIcon from "@primeicons/vue/spinner";
 const CARD_VALUES = ["8", "5", "3", "13", "21"] as const;
 const fibonacciCards = decks.fibonacci.cards;
 
-const username = ref(localStorage.getItem(usernameKey) ?? "");
+const username = ref("");
+if (!import.meta.env.SSR) {
+  try {
+    username.value = localStorage.getItem(usernameKey) ?? "";
+  } catch {
+    // Storage can be disabled.
+  }
+}
 const roomId = ref("");
 const joinRole = ref<ParticipantRole>("voter");
 // Saved as soon as it's picked: it's a device preference, not part of
 // one join, so closing the picker without joining still keeps it.
-const avatar = ref<AvatarEmoji | null>(loadAvatar());
+const avatar = ref<AvatarEmoji | null>(import.meta.env.SSR ? null : loadAvatar());
 watch(avatar, saveAvatar);
 
 const store = useRootStore();

@@ -61,7 +61,7 @@ export function rememberRoomDeck(roomId: string, deck: DeckId): void {
 }
 
 export function useRecentRooms() {
-  const storedRooms = ref<RecentRoom[]>(getStoredRooms());
+  const storedRooms = ref<RecentRoom[]>(import.meta.env.SSR ? [] : getStoredRooms());
 
   watch(
     storedRooms,
