@@ -2,6 +2,7 @@
   "name": "scrum-poker-be",
   "type": "module",
   "scripts": {
+    "build": "bun compile --trim src/index.ts --outfile dist/server",
     "seed": "bun scripts/seed-room.ts",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
@@ -9,10 +10,11 @@
     "lint:fix": "oxlint --fix",
     "type-check": "tsc --noEmit -p tsconfig.json",
     "test": "bun test --coverage",
+    "test:aot": "bun test --aot",
     "test:watch": "bun test --watch --coverage"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "typescript": "^7.0.2"
   }
 }

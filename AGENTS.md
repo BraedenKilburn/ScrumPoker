@@ -27,7 +27,8 @@
 - Frontend reads `VITE_SOCKET_URL`.
 - Frontend Vite alias `@` points to `frontend/src`.
 - Frontend dev server runs on port `8080` and uses polling file watch.
-- Backend entrypoint is `backend/src/index.ts`; the Docker release image runs it from `/workspace/backend`, so do not assume a repository-root `index.ts` exists.
+- Backend entrypoint is `backend/src/index.ts`; there is no repository-root `index.ts`.
+- The Docker release image runs the backend as an executable made by `bun compile` (no JIT, shell or `bun` inside, so no `docker exec ... bun`). Type errors fail that build, and anything read from disk at runtime must be embedded with `--asset`. Run `bun run test:aot` in `backend/` after backend changes.
 
 ## Formatting
 

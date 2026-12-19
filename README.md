@@ -14,7 +14,7 @@ A real-time Scrum Poker application built with Vue 3 and Bun. This application a
 
 ### Backend
 
-- Bun Runtime
+- Bun Runtime (compiled ahead of time to a native executable for production)
 - TypeScript
 - WebSocket Server
 
@@ -90,7 +90,7 @@ The production build will be available at:
 - When the backend process's resident memory (RSS) is above `HEALTH_MAX_RSS_MB`, the endpoint answers `503` with `"status": "degraded"`.
 - Responses send `Cache-Control: no-store`.
 
-`scripts/deploy.sh` waits for `/health` to answer `200` with the commit being deployed as its `version`, and rolls back otherwise. The prod compose file also defines a container `healthcheck` against it.
+`scripts/deploy.sh` waits for `/health` to answer `200` with the commit being deployed as its `version`, and rolls back otherwise. The backend image also defines a container `HEALTHCHECK` against it.
 
 ### Stats log line
 
@@ -174,6 +174,9 @@ repository root with `bun install`.
 - Bun's built-in WebSocket server
 - TypeScript for type safety
 - Hot reloading in development
+- `bun run --cwd backend build` compiles the production executable to `backend/dist/server`,
+  and `bun run --cwd backend test:aot` runs the backend tests compiled the same way.
+  Compiling needs Bun 1.5 or later
 
 ## Roadmap
 

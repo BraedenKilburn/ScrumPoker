@@ -24,7 +24,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
 
       # Vite and Vitest run under Node (bun run without --bun), so pin it to
       # the same version the deploy host builds with.
@@ -48,6 +48,11 @@ jobs:
       - name: Test
         run: bun run test
 
+      # Production runs the ahead-of-time compiled backend, so run its tests
+      # compiled too, not only under the JIT.
+      - name: Test compiled backend
+        run: bun run --cwd backend test:aot
+
       - name: Build frontend
         run: bun run build
 
@@ -60,5 +65,6 @@ jobs:
       - name: Check deployment shell scripts
         run: bun run validate:shell
 
-      - name: Build backend release image
-        run: docker build --target release --file backend/Dockerfile .
+      # --wait fails the job unless the container's health check passes.
+      - name: Build and start backend release image
+        run: docker compose -f docker-compose.prod.yml up --build --detach --wait --wait-timeout 60 backend
