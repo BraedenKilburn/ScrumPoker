@@ -6,19 +6,11 @@ services:
       target: release
     ports:
       - "127.0.0.1:3000:3000"
+    # As PID 1 the server would ignore SIGTERM, and every stop would wait out
+    # Docker's 10s grace period. An init process forwards the signal instead.
+    init: true
     environment:
       - NODE_ENV=production
-    # The release image may not ship curl, so probe with bun itself.
-    healthcheck:
-      test:
-        - CMD
-        - bun
-        - -e
-        - "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
     logging:
       driver: "json-file"
       options:
