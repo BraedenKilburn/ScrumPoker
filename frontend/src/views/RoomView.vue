@@ -332,7 +332,13 @@ function handleDeckConfirm(newDeck: DeckId) {
       @remove-participant="handleRemoveParticipant"
     />
 
-    <VDialog :closable="false" :visible="isMissingUsername" modal class="join-dialog">
+    <VDialog
+      :closable="false"
+      :draggable="false"
+      :visible="isMissingUsername"
+      modal
+      class="join-dialog"
+    >
       <template #header>
         <div class="join-header">
           <div class="logo-tile" aria-hidden="true">

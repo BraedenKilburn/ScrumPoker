@@ -68,11 +68,15 @@ export function addTrim(scene: Scene, radius: number) {
 }
 
 /** Card stock inside the two printed faces. The bevel catches the key light
- * as the card turns edge-on. */
+ * as the card turns edge-on. Bevel included, it stays just inside the
+ * faces' printed edge (4px in on a 256×368 texture): any stock that pokes
+ * past it shows as a sub-pixel cream sliver that flickers along the rim. */
 export function cardStock(width: number, height: number) {
-  const x = width * 0.48,
-    y = height * 0.485,
-    r = 0.08;
+  const bevel = 0.006,
+    inset = 0.004;
+  const x = width * (124 / 256) - bevel - inset,
+    y = height * (180 / 368) - bevel - inset,
+    r = 0.07;
   const outline = new Shape();
   outline.moveTo(-x + r, -y);
   outline.lineTo(x - r, -y);
@@ -86,7 +90,7 @@ export function cardStock(width: number, height: number) {
   return new ExtrudeGeometry(outline, {
     depth: 0.014,
     bevelThickness: 0.004,
-    bevelSize: 0.006,
+    bevelSize: bevel,
     bevelSegments: 2,
     curveSegments: 5,
   }).translate(0, 0, -0.007);
