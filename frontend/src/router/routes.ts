@@ -17,6 +17,7 @@ const deckChooserView: AsyncComponentLoader = () => import("@/views/DeckChooserV
 const table3DView: AsyncComponentLoader = () => import("@/views/Table3DView.vue");
 const table3DLobby: AsyncComponentLoader = () => import("@/views/Table3DLobby.vue");
 const table3DRoom = withToast(() => import("@/views/Table3DRoom.vue"));
+const privacyView: AsyncComponentLoader = () => import("@/views/PrivacyView.vue");
 const NotFoundView: AsyncComponentLoader = () => import("@/views/NotFoundView.vue");
 
 const intentEvents = ["pointerdown", "keydown"] as const;
@@ -84,6 +85,11 @@ const routes: RouteRecordRaw[] = [
           },
       },
     ],
+  },
+  {
+    path: "/privacy",
+    name: "Privacy",
+    component: privacyView,
   },
   {
     path: "/:pathMatch(.*)*",
