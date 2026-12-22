@@ -9,6 +9,9 @@ const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 /** Canvas ink on a solid accent fill. */
 const INK = "#0a0a0a";
 
+/** How far the baize's noise strays from its colour, out of 255. */
+const GRAIN = 5;
+
 const HUES: AvatarPalette[] = ["emerald", "amber", "red", "violet", "blue", "pink"];
 
 export type Palette = ReturnType<typeof readPalette>;
@@ -277,6 +280,20 @@ export function createTextures(palette: Palette, anisotropy: number) {
     });
   }
 
+  /** Fine noise for the baize, one tile repeated across it. */
+  let grain: HTMLCanvasElement | undefined;
+  function grainTile() {
+    if (grain) return grain;
+    const { canvas, g } = makeCanvas(256, 256);
+    const image = g.createImageData(256, 256);
+    for (let i = 0; i < image.data.length; i += 4) {
+      image.data.fill(Math.random() * 2 * GRAIN, i, i + 3);
+      image.data[i + 3] = 255;
+    }
+    g.putImageData(image, 0, 0);
+    return (grain = canvas);
+  }
+
   /** @param ring where the dashed circle sits, as a share of the felt's radius */
   function felt(roomId: string, ring: number) {
     return cached(`felt:${roomId}`, () => {
@@ -290,12 +307,15 @@ export function createTextures(palette: Palette, anisotropy: number) {
       light.addColorStop(1, "rgba(0,0,0,.4)");
       g.fillStyle = light;
       g.fillRect(0, 0, 1024, 1024);
-      const image = g.getImageData(0, 0, 1024, 1024);
-      for (let i = 0; i < image.data.length; i += 4) {
-        const grain = (Math.random() - 0.5) * 10;
-        for (let c = 0; c < 3; c++) image.data[i + c] += grain;
-      }
-      g.putImageData(image, 0, 0);
+      // Blended on, since reading the pixels back stalls for the GPU: take the
+      // grain's average off, then add between nothing and twice that.
+      g.globalCompositeOperation = "difference";
+      g.fillStyle = `rgb(${GRAIN},${GRAIN},${GRAIN})`;
+      g.fillRect(0, 0, 1024, 1024);
+      g.globalCompositeOperation = "lighter";
+      g.fillStyle = g.createPattern(grainTile(), "repeat")!;
+      g.fillRect(0, 0, 1024, 1024);
+      g.globalCompositeOperation = "source-over";
       g.setLineDash([14, 18]);
       g.lineWidth = 3;
       g.strokeStyle = "rgba(161,161,170,.16)";

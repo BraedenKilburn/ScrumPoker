@@ -246,6 +246,9 @@ export function createEffects(scene: Scene, timeline: Timeline, textures: Textur
   return { burst, confetti, lob, pop, ripple };
 }
 
+/** How wide a speck is on screen, before the pixel ratio. */
+export const DUST_SIZE = 4;
+
 /** Specks drifting around the room. */
 export function createDust(color: string, speck: Texture, pixelRatio: number) {
   const count = 420;
@@ -264,7 +267,7 @@ export function createDust(color: string, speck: Texture, pixelRatio: number) {
       map: speck,
       // A fixed size on screen: scaled by distance, a speck drifting past
       // the camera swells into a blob.
-      size: 4 * pixelRatio,
+      size: DUST_SIZE * pixelRatio,
       sizeAttenuation: false,
       transparent: true,
       opacity: 0.6,
