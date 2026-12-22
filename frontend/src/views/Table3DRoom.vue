@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, shallowRef, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { reactionEmojis, type DeckId, type ReactionEmoji } from "@shared/types";
 import MemberAvatar from "@/components/MemberAvatar.vue";
 import ParticipantManageList from "@/components/ParticipantManageList.vue";
 import RoomSettingsDialog from "@/components/RoomSettingsDialog.vue";
+import TableNameplates from "@/components/TableNameplates.vue";
 import TableResults from "@/components/TableResults.vue";
 import type { RoomReaction } from "@/composables/useReactions";
 import { useRoomSession } from "@/composables/useRoomSession";
@@ -18,8 +19,7 @@ import {
   type Estimate,
 } from "@/modules/roundResult";
 import { playTableSound } from "@/modules/table3d/sound";
-import { presets, type Preset, type Plate } from "@/modules/table3d/layout";
-import { deckTone, toneColor } from "@/modules/deckTone";
+import { presets, type Preset } from "@/modules/table3d/layout";
 import type { TableRoom, TableScene } from "@/modules/table3d/scene";
 import BullseyeIcon from "@primeicons/vue/bullseye";
 import CheckIcon from "@primeicons/vue/check";
@@ -118,40 +118,7 @@ function pickDiscussion(next: DiscussionFocus) {
   picked.value = same ? null : next;
 }
 
-const plates = shallowRef<Plate[]>([]);
-const others = computed(
-  () => new Map(members.value.filter((m) => !m.isCurrentUser).map((m) => [m.name, m])),
-);
-const labels = computed(() =>
-  plates.value.flatMap((plate) => {
-    const member = others.value.get(plate.name);
-    if (!member) return [];
-    const value = cardsTurned.value ? member.point : undefined;
-    const status = member.point == null ? "waiting" : value ? "voted " + value : "voted";
-    return [
-      {
-        ...plate,
-        admin: member.isAdmin,
-        status,
-        badge: value ?? (member.point != null ? "✓" : ""),
-        spotlit: spotlit.value.includes(plate.name),
-        dim: !!focus.value && cardsTurned.value && !spotlit.value.includes(plate.name),
-        color: value ? toneColor(deckTone(value, points.value)) : undefined,
-      },
-    ];
-  }),
-);
-function updateLabels(next: Plate[]) {
-  if (
-    next.length === plates.value.length &&
-    next.every((p, i) => {
-      const old = plates.value[i];
-      return old.name === p.name && old.x === p.x && old.y === p.y && old.width === p.width;
-    })
-  )
-    return;
-  plates.value = next;
-}
+const nameplates = useTemplateRef("nameplates");
 const dragState = ref<"play" | "withdraw" | "cancel" | null>(null);
 const shortcuts = ref(localStorage.getItem("table-shortcuts") !== "off");
 /** A touch screen has no keys to press, so its hints leave them out. */
@@ -169,7 +136,7 @@ watch(shortcuts, (enabled) => {
 });
 
 props.scene.setHandlers({
-  onLabels: updateLabels,
+  onLabels: (plates) => nameplates.value?.place(plates),
   onSound: playTableSound,
   onDrag: (state) => {
     dragState.value = state;
@@ -405,27 +372,17 @@ onBeforeRouteLeave(() => {
 
 <template>
   <main class="room">
-    <div class="seat-labels" aria-label="Teammates" role="group">
-      <button
-        v-for="plate in labels"
-        :key="plate.name"
-        type="button"
-        class="nameplate"
-        :class="{ spotlit: plate.spotlit, dim: plate.dim }"
-        :style="{
-          transform: 'translate(' + plate.x + 'px,' + plate.y + 'px)',
-          width: plate.width + 'px',
-        }"
-        :title="plate.name"
-        :disabled="!canReact"
-        :aria-label="`${plate.name}${plate.admin ? ', admin' : ''}, ${plate.status}. Send ${reactionLabels[reaction]}`"
-        @click="sendReaction(reaction, plate.name)"
-      >
-        <span v-if="plate.admin" aria-hidden="true">♛</span>
-        <span class="seat-name">{{ plate.name }}</span>
-        <b v-if="plate.badge" :style="{ background: plate.color }">{{ plate.badge }}</b>
-      </button>
-    </div>
+    <TableNameplates
+      ref="nameplates"
+      :members="members"
+      :cards="points"
+      :revealed="cardsTurned"
+      :spotlit="spotlit"
+      :focused="!!focus"
+      :reaction="reaction"
+      :disabled="!canReact"
+      @pick="(name) => sendReaction(reaction, name)"
+    />
     <header class="top glass" aria-label="Room controls">
       <span class="logo">Scrum Poker</span>
       <button class="room-chip" type="button" title="Copy room link" @click="copyRoomLink">
@@ -821,8 +778,21 @@ onBeforeRouteLeave(() => {
   color: var(--p-violet-300);
 }
 
+/* Only opacity and transform move: this runs for as long as a round is talked
+ * over, and an animated shadow would repaint the header every frame of it. */
 .pulse:not(:disabled) {
-  animation: pulse 1.3s ease-in-out infinite;
+  position: relative;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--p-emerald-400) 60%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    animation: pulse 1.3s ease-in-out infinite;
+  }
 }
 
 .reactions {
@@ -1087,11 +1057,17 @@ onBeforeRouteLeave(() => {
 @keyframes pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--p-emerald-400) 60%, transparent);
+    opacity: 0;
+    transform: scale(0.94, 0.8);
   }
 
-  50% {
-    box-shadow: 0 0 0 12px transparent;
+  30% {
+    opacity: 0.7;
+  }
+
+  60% {
+    opacity: 0;
+    transform: scale(1.05, 1.15);
   }
 }
 
@@ -1210,53 +1186,6 @@ onBeforeRouteLeave(() => {
   width: 1.2rem;
   height: 1.2rem;
   accent-color: var(--p-primary-color);
-}
-.nameplate {
-  position: absolute;
-  left: 0;
-  top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 5px;
-  border-radius: 16px;
-  background: #12161df2;
-  color: #fafafa;
-  font:
-    700 13px/1 "Open Sans Variable",
-    sans-serif;
-  box-shadow: 0 2px 5px #0006;
-  border: 1px solid #ffffff36;
-  pointer-events: auto;
-  cursor: pointer;
-}
-.nameplate:disabled {
-  cursor: default;
-}
-.nameplate:hover:not(:disabled) {
-  border-color: var(--p-emerald-300);
-}
-.nameplate.spotlit {
-  border-color: var(--p-amber-400);
-  box-shadow: 0 0 0 1px var(--p-amber-400);
-}
-.nameplate.dim {
-  opacity: 0.55;
-}
-.seat-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nameplate b {
-  background: var(--p-emerald-400);
-  color: #09090b;
-  min-width: 20px;
-  line-height: 20px;
-  padding-inline: 2px;
-  border-radius: 12px;
 }
 .my-vote {
   position: absolute;

@@ -44,6 +44,11 @@ export function prefetchRoomViews() {
   }
 }
 
+/** Fetch the 3D table, which is a heavy one, once a link to it is pointed at. */
+export function prefetchTable() {
+  for (const load of [table3DView, table3DLobby, table3DRoom]) load().catch(() => {});
+}
+
 const routes: RouteRecordRaw[] = [
   {
     path: "/",

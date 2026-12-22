@@ -32,14 +32,16 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { AvatarEmoji } from "@shared/types";
-import { createDust, createEffects, createTimeline, ease } from "./effects";
+import { createDust, DUST_SIZE, createEffects, createTimeline, ease } from "./effects";
 import { seatOrder, seatScale, voterAngles } from "./seating";
 import type { RoundResult } from "../roundResult";
 import { createChips } from "./chips";
 import { createTokens, type Token } from "./tokens";
 import { addTrim, cardStock, weave } from "./finishes";
 import { cameraLayout, placeLabels, type Anchor, type Plate, type Preset } from "./layout";
+import { createResolution } from "./resolution";
 import { createTextures, readPalette } from "./textures";
+import { createWarmup } from "./warmup";
 
 export type TablePerson = { name: string; avatar?: AvatarEmoji | null; isAdmin: boolean };
 export type TableVoter = TablePerson & { point?: string };
@@ -145,6 +147,9 @@ const LABEL_DROP = 0.88;
 const WORLD = 0;
 const HAND = 1;
 
+/** The longest to wait for shaders before showing the table anyway. */
+const WARM_MS = 4000;
+
 const LOBBY_CAMERA = new Vector3(0, 6.5, 15.5);
 const LOBBY_TARGET = new Vector3(0, 0.5, 0);
 
@@ -183,15 +188,22 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   let dirtyShadow = true;
   let settling = 0;
   let lastFrame = 0;
+  let warming = false;
   function wake() {
-    if (!disposed && frame === undefined && !document.hidden) frame = requestAnimationFrame(render);
+    if (!disposed && !warming && frame === undefined && !document.hidden)
+      frame = requestAnimationFrame(render);
   }
   function settle() {
     settling = 0.55;
     wake();
   }
   const renderer = new WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  // Checking makes the browser finish each shader on the spot, stalling the page.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
+  const sharpest = Math.min(2, window.devicePixelRatio || 1);
+  const resolution = createResolution(sharpest);
+  let pixelRatio = sharpest;
+  renderer.setPixelRatio(pixelRatio);
   renderer.setClearColor(0x09090b, 1);
   renderer.autoClear = false;
   renderer.shadowMap.enabled = true;
@@ -228,7 +240,9 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   const edge = new DirectionalLight(0x67ffd2, 0.45);
   edge.position.set(2, 2, -8);
   scene.add(edge);
-  for (const light of [sky, lamp, fill]) light.layers.enableAll();
+  // Every light in both passes: three sets up all lit materials again whenever
+  // the lights differ from the last pass, which would be twice a frame.
+  for (const light of [sky, lamp, fill, edge]) light.layers.enableAll();
   scene.add(sky, lamp, lamp.target, fill);
 
   const textures = createTextures(palette, renderer.capabilities.getMaxAnisotropy());
@@ -297,7 +311,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   );
   floorGlow.rotation.x = flat;
   floorGlow.position.y = FLOOR_Y + 0.02;
-  const dust = createDust(palette.hues.emerald, textures.speck(), renderer.getPixelRatio());
+  const dust = createDust(palette.hues.emerald, textures.speck(), pixelRatio);
   scene.add(tableTop, felt, rim, glowRing, pedestal, floor, floorGlow, dust);
 
   const tokens = createTokens(palette.hues.emerald);
@@ -388,6 +402,9 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     card.group.traverse((part) => {
       part.layers.set(layer);
       part.castShadow = layer === WORLD && part !== outline;
+      // Held to the camera, a card shows only its face.
+      if (part instanceof Mesh)
+        part.visible = layer === WORLD || part === card.front || part === outline;
     });
   }
 
@@ -1357,9 +1374,37 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   );
   resize();
 
+  /** Compiles every shader the table will use, without holding up the page. */
+  async function warm() {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+    warming = true;
+    const stand = createWarmup(textures.speck(), backMaterial);
+    scene.add(stand);
+    // A driver that never reports back only costs the head start.
+    await Promise.race([
+      renderer.compileAsync(scene, camera),
+      new Promise((resolve) => setTimeout(resolve, WARM_MS)),
+    ]);
+    warming = false;
+    if (disposed) return;
+    dirtyShadow = true;
+    render(performance.now());
+    stand.visible = false;
+  }
+
+  /** Fewer pixels while a slow GPU animates, and all of them once it rests. */
+  function setPixelRatio(next: number) {
+    if (next === pixelRatio) return;
+    pixelRatio = next;
+    renderer.setPixelRatio(next);
+    dust.material.size = DUST_SIZE * next;
+  }
+
   function render(now: number) {
     frame = undefined;
     if (disposed || document.hidden) return;
+    if (lastFrame) resolution.sample(now - lastFrame);
     const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 1 / 60;
     lastFrame = now;
     timeline.advance(dt);
@@ -1377,6 +1422,10 @@ export function createTableScene(canvas: HTMLCanvasElement) {
         ? 0.55
         : 0.45 + 0.25 * Math.sin(now * 0.0012);
     controls.update(dt);
+    settling -= dt;
+    if (timeline.active || (!still && (!room || settling > 0))) wake();
+    // Nothing left to move, so this frame is the one that stays on screen.
+    setPixelRatio(frame === undefined && !drag ? sharpest : resolution.ratio);
     renderer.clear();
     renderer.shadowMap.needsUpdate = dirtyShadow;
     dirtyShadow = false;
@@ -1388,8 +1437,6 @@ export function createTableScene(canvas: HTMLCanvasElement) {
       renderer.render(scene, camera);
       camera.layers.set(WORLD);
     }
-    settling -= dt;
-    if (timeline.active || (!still && (!room || settling > 0))) wake();
     if (frame === undefined) lastFrame = 0;
   }
 
@@ -1440,6 +1487,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
     takeSeat,
     popReaction,
     throwReaction,
+    warm,
   };
 }
 

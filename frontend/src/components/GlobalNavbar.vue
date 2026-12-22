@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { useRoute } from "vue-router";
 import ThemePreferenceControl from "@/components/ThemePreferenceControl.vue";
+import { prefetchTable } from "@/router/routes";
 import ArrowUpRightIcon from "@primeicons/vue/arrow-up-right";
 
 // Room ID display
@@ -14,7 +15,11 @@ const roomId = computed(() => route.params.id);
     <router-link :to="{ name: 'Home' }" class="logo"> Scrum Poker </router-link>
     <div class="nav-links">
       <p v-if="roomId">Room ID: <strong>{{ roomId }}</strong></p>
-      <router-link :to="{ name: 'Table3DLobby' }" aria-label="3D table"
+      <router-link
+        :to="{ name: 'Table3DLobby' }"
+        aria-label="3D table"
+        @pointerenter="prefetchTable"
+        @focus="prefetchTable"
         >3D<span class="wide">&nbsp;table</span></router-link
       >
       <ThemePreferenceControl compact />
