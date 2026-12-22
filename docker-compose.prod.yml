@@ -11,11 +11,11 @@ services:
     init: true
     environment:
       - NODE_ENV=production
+    # The host journal keeps these lines across deploys; a json-file log is
+    # deleted with its container, and every deploy replaces the container.
+    # They hold anonymous counts only (see docs/operations.md).
     logging:
-      driver: "json-file"
+      driver: "journald"
       options:
-        max-size: "20m"
-        max-file: "5"
-        compress: "true"
         tag: "scrum-poker-backend"
     restart: unless-stopped

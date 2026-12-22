@@ -11,10 +11,8 @@ vi.mock("three", async (importOriginal) => ({
   ...(await importOriginal<typeof import("three")>()),
   WebGLRenderer: class {
     shadowMap = { needsUpdate: false };
+    debug = {};
     capabilities = { getMaxAnisotropy: () => 1 };
-    getPixelRatio() {
-      return 1;
-    }
     setPixelRatio() {}
     setClearColor() {}
     setSize() {}

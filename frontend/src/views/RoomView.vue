@@ -16,6 +16,7 @@ import ReactionBar from "@/components/ReactionBar.vue";
 import ReactionFeed from "@/components/ReactionFeed.vue";
 import RoomSettingsDialog from "@/components/RoomSettingsDialog.vue";
 import { useRoomSession } from "@/composables/useRoomSession";
+import { prefetchTable } from "@/router/routes";
 import { deckTone } from "@/modules/deckTone";
 import CheckIcon from "@primeicons/vue/check";
 import CogIcon from "@primeicons/vue/cog";
@@ -316,7 +317,10 @@ function handleDeckConfirm(newDeck: DeckId) {
       @after-hide="settingsButton?.focus()"
     >
       <template #table-controls>
-        <RouterLink :to="{ name: 'Table3DRoom', params: { id: roomId }, query: $route.query }"
+        <RouterLink
+          :to="{ name: 'Table3DRoom', params: { id: roomId }, query: $route.query }"
+          @pointerenter="prefetchTable"
+          @focus="prefetchTable"
           >Switch to 3D table →</RouterLink
         >
       </template>
@@ -332,7 +336,13 @@ function handleDeckConfirm(newDeck: DeckId) {
       @remove-participant="handleRemoveParticipant"
     />
 
-    <VDialog :closable="false" :visible="isMissingUsername" modal class="join-dialog">
+    <VDialog
+      :closable="false"
+      :draggable="false"
+      :visible="isMissingUsername"
+      modal
+      class="join-dialog"
+    >
       <template #header>
         <div class="join-header">
           <div class="logo-tile" aria-hidden="true">

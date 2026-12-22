@@ -11,6 +11,7 @@
 - Frontend: `bun run dev`, `bun run build`, `bun run type-check`, `bun run lint` (oxlint), `bun run fmt` (oxfmt)
 - Backend: `bun --watch src/index.ts` for local dev, `bun run type-check`, `bun test` for coverage-enabled tests
 - Workspace checks: `bun run lint`, `bun run fmt`, `bun run type-check`, `bun run test`
+- The pre-commit hook (`lefthook.yml`) formats and lints staged files and runs the whole type-check and test suite. When you're about to commit, let it be the final full run.
 
 ## Frontend Patterns
 
@@ -27,13 +28,8 @@
 - Frontend reads `VITE_SOCKET_URL`.
 - Frontend Vite alias `@` points to `frontend/src`.
 - Frontend dev server runs on port `8080` and uses polling file watch.
-- Backend entrypoint is `backend/src/index.ts`; there is no repository-root `index.ts`.
+- Backend entrypoint is `backend/src/index.ts`.
 - The Docker release image runs the backend as an executable made by `bun compile` (no JIT, shell or `bun` inside, so no `docker exec ... bun`). Type errors fail that build, and anything read from disk at runtime must be embedded with `--asset`. Run `bun run test:aot` in `backend/` after backend changes.
-
-## Formatting
-
-- Frontend uses Oxc tooling: `oxlint` for linting and `oxfmt` for formatting.
-- Backend test coverage is enabled in `backend/bunfig.toml`.
 
 ## Agent skills
 

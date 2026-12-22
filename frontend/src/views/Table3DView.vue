@@ -30,9 +30,14 @@ onMounted(async () => {
     new Promise((resolve) => setTimeout(resolve, FONT_WAIT_MS)),
   ]);
   if (unmounted || !canvas.value) return;
+  let table: TableScene | undefined;
   try {
-    scene.value = createTableScene(canvas.value);
+    table = createTableScene(canvas.value);
+    await table.warm();
+    if (unmounted) table.dispose();
+    else scene.value = table;
   } catch (error) {
+    table?.dispose();
     console.error("3D table could not start:", error);
     unsupported.value = true;
   }

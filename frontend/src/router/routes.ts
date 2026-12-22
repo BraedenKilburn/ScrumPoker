@@ -17,6 +17,7 @@ const deckChooserView: AsyncComponentLoader = () => import("@/views/DeckChooserV
 const table3DView: AsyncComponentLoader = () => import("@/views/Table3DView.vue");
 const table3DLobby: AsyncComponentLoader = () => import("@/views/Table3DLobby.vue");
 const table3DRoom = withToast(() => import("@/views/Table3DRoom.vue"));
+const privacyView: AsyncComponentLoader = () => import("@/views/PrivacyView.vue");
 const NotFoundView: AsyncComponentLoader = () => import("@/views/NotFoundView.vue");
 
 const intentEvents = ["pointerdown", "keydown"] as const;
@@ -41,6 +42,11 @@ export function prefetchRoomViews() {
   for (const type of intentEvents) {
     window.addEventListener(type, prefetch, { capture: true, passive: true });
   }
+}
+
+/** Fetch the 3D table, which is a heavy one, once a link to it is pointed at. */
+export function prefetchTable() {
+  for (const load of [table3DView, table3DLobby, table3DRoom]) load().catch(() => {});
 }
 
 const routes: RouteRecordRaw[] = [
@@ -84,6 +90,11 @@ const routes: RouteRecordRaw[] = [
           },
       },
     ],
+  },
+  {
+    path: "/privacy",
+    name: "Privacy",
+    component: privacyView,
   },
   {
     path: "/:pathMatch(.*)*",

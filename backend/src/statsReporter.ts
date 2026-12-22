@@ -18,7 +18,7 @@ export type StatsLog = {
  * Logs one `stats` line every interval: usage counts plus process
  * memory, at `warn` once RSS crosses the health threshold. Answers "how
  * many people use it, and how close am I to the limits?" from the
- * container logs alone. Docker's json-file rotation handles retention.
+ * container logs alone. The host's log store handles retention.
  *
  * Driven by the same one-shot Scheduler seam as DisconnectManager, so
  * each tick re-arms the next one, and tests advance a fake clock.
