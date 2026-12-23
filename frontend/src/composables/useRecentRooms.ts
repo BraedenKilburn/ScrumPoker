@@ -9,6 +9,7 @@ import {
   type ParticipantRole,
 } from "@shared/types";
 import { loadAvatar } from "@/modules/avatarPreference";
+import { readStored, writeStored } from "@/modules/deviceStorage";
 
 export type RecentRoom = {
   id: string;
@@ -31,9 +32,7 @@ const MAX_RECENT_ROOMS = 3;
 
 function getStoredRooms() {
   try {
-    const rooms = JSON.parse(
-      localStorage.getItem(RECENT_ROOMS_STORAGE_KEY) ?? "[]",
-    ) as RecentRoom[];
+    const rooms = JSON.parse(readStored(RECENT_ROOMS_STORAGE_KEY) ?? "[]") as RecentRoom[];
     // Old entries have no avatar/deck/role; tolerate corrupt values by treating them as absent.
     return rooms.map(({ avatar, deck, role, ...room }) => ({
       ...room,
@@ -57,7 +56,7 @@ export function rememberRoomDeck(roomId: string, deck: DeckId): void {
   if (!entry || entry.deck === deck) return;
 
   entry.deck = deck;
-  localStorage.setItem(RECENT_ROOMS_STORAGE_KEY, JSON.stringify(rooms));
+  writeStored(RECENT_ROOMS_STORAGE_KEY, JSON.stringify(rooms));
 }
 
 export function useRecentRooms() {
@@ -66,7 +65,7 @@ export function useRecentRooms() {
   watch(
     storedRooms,
     (rooms) => {
-      localStorage.setItem(RECENT_ROOMS_STORAGE_KEY, JSON.stringify(rooms));
+      writeStored(RECENT_ROOMS_STORAGE_KEY, JSON.stringify(rooms));
     },
     { deep: true },
   );

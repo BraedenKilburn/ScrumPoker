@@ -43,4 +43,4 @@ The five canonical triage labels, used as-is. See `docs/agents/triage-labels.md`
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context: `GLOSSARY.md` at the repo root. There are no ADRs yet; the first one creates `docs/adr/`. See `docs/agents/domain.md`.

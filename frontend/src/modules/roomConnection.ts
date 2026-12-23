@@ -46,12 +46,30 @@ export interface RoomConnectionConfig {
   onStatus: (status: ConnectionStatus) => void;
   /** Defaults to a real WebSocket; tests inject a fake. */
   socketFactory?: SocketFactory;
+  /** Defaults to the browser's own view of its network; tests inject a fake. */
+  network?: Network;
 }
+
+export interface Network {
+  isOffline(): boolean;
+  /** Calls back whenever the device comes back online, until the returned stop is called. */
+  onOnline(callback: () => void): () => void;
+}
+
+const browserNetwork: Network = {
+  isOffline: () => navigator.onLine === false,
+  onOnline: (callback) => {
+    if (typeof window === "undefined") return () => {};
+    window.addEventListener("online", callback);
+    return () => window.removeEventListener("online", callback);
+  },
+};
 
 /**
  * One live room connection. Owns the whole reconnect state machine —
- * exponential backoff, attempt cap, intentional-close suppression, the
- * username-taken, removed-by-admin, room-closed and superseded close paths — behind named senders
+ * jittered backoff, attempt cap, retry on coming back online,
+ * intentional-close suppression, the username-taken, removed-by-admin,
+ * room-closed and superseded close paths — behind named senders
  * and a small lifecycle surface. There is exactly one per room (a tab is
  * only ever in one room), so the session holds a single handle.
  */
@@ -76,12 +94,13 @@ export interface RoomConnection {
   updateUrl(url: URL): void;
 }
 
-const MAX_RECONNECT_ATTEMPTS = 5;
+const MAX_RECONNECT_ATTEMPTS = 6;
 const BASE_DELAY_MS = 1000;
+const OFFLINE_RETRY_MS = 15_000;
 const SUPERSEDED_MESSAGE = "This room was opened in another tab";
 
 export function createRoomConnection(config: RoomConnectionConfig): RoomConnection {
-  const { onMessage, onStatus } = config;
+  const { onMessage, onStatus, network = browserNetwork } = config;
   const socketFactory: SocketFactory =
     config.socketFactory ?? ((url) => new WebSocket(url) as unknown as WebSocketLike);
 
@@ -98,18 +117,32 @@ export function createRoomConnection(config: RoomConnectionConfig): RoomConnecti
     }
   }
 
+  /** Terminal: nothing reconnects after this, so stop listening for the network. */
+  function endConnection(status: ConnectionStatus) {
+    stopListening();
+    onStatus(status);
+  }
+
   function attemptReconnect() {
-    if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
-      onStatus("failed");
+    // Offline attempts are free: they can't succeed, and coming back online
+    // retries at once. They still run, slowly, because browsers can report
+    // offline wrongly.
+    const offline = network.isOffline();
+    if (!offline && reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+      endConnection("failed");
       onMessage({ type: "roomClosed", data: { reason: "Unable to reconnect to the room" } });
       return;
     }
 
     onStatus("reconnecting");
-    const delay = BASE_DELAY_MS * Math.pow(2, reconnectAttempts);
-    reconnectAttempts++;
+    // Wait between half and all of the backoff, so a room that dropped
+    // together doesn't come back all in one instant.
+    const backoff = BASE_DELAY_MS * Math.pow(2, reconnectAttempts);
+    const delay = offline ? OFFLINE_RETRY_MS : backoff * (0.5 + Math.random() / 2);
+    if (!offline) reconnectAttempts++;
 
     reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
       if (intentionalClose) return;
       openSocket(true);
     }, delay);
@@ -139,28 +172,28 @@ export function createRoomConnection(config: RoomConnectionConfig): RoomConnecti
 
       // Removed by admin comes with its own notification in the room view
       if (event.reason === CloseReason.RemovedByAdmin) {
-        onStatus("disconnected");
+        endConnection("disconnected");
         return;
       }
 
       // The room ended: its roomClosed message already sent the member Home.
       // Reconnecting would silently drop them into a re-created room.
       if (event.reason === CloseReason.RoomClosed) {
-        onStatus("disconnected");
+        endConnection("disconnected");
         return;
       }
 
       // This tab's own reconnect (or a copy of it) took over the seat.
       // Reconnecting would take it back, and the two would trade it forever.
       if (event.reason === CloseReason.Superseded) {
-        onStatus("disconnected");
+        endConnection("disconnected");
         onMessage({ type: "roomClosed", data: { reason: SUPERSEDED_MESSAGE } });
         return;
       }
 
       // Username taken — no reconnection
       if (event.code === CloseCode.UsernameTaken) {
-        onStatus("disconnected");
+        endConnection("disconnected");
         onMessage({ type: "roomClosed", data: { reason: event.reason ?? "Username is taken" } });
         return;
       }
@@ -184,6 +217,15 @@ export function createRoomConnection(config: RoomConnectionConfig): RoomConnecti
     socket.send(JSON.stringify(message));
   }
 
+  // A pending retry may be many seconds away, or have been counting failures
+  // from a network that wasn't there: start over from the shortest wait.
+  const stopListening = network.onOnline(() => {
+    reconnectAttempts = 0;
+    if (!reconnectTimer) return;
+    clearReconnectTimer();
+    attemptReconnect();
+  });
+
   // Open immediately on construction, the way connectWebSocket used to.
   openSocket(false);
 
@@ -201,6 +243,7 @@ export function createRoomConnection(config: RoomConnectionConfig): RoomConnecti
     removeParticipant: (participant) => send({ type: "removeParticipant", data: { participant } }),
     disconnect: () => {
       intentionalClose = true;
+      stopListening();
       clearReconnectTimer();
       reconnectAttempts = 0;
       socket?.close(1000, CloseReason.UserLeft);

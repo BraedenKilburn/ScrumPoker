@@ -9,6 +9,17 @@ services:
     # As PID 1 the server would ignore SIGTERM, and every stop would wait out
     # Docker's 10s grace period. An init process forwards the signal instead.
     init: true
+    # The server only listens on a socket and keeps rooms in memory: it writes
+    # no files and needs no privileges.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Above HEALTH_MAX_RSS_MB (400), so /health degrades before the kernel
+    # kills the process. memswap_limit at the same value means no swap.
+    mem_limit: 512m
+    memswap_limit: 512m
     environment:
       - NODE_ENV=production
     # The host journal keeps these lines across deploys; a json-file log is

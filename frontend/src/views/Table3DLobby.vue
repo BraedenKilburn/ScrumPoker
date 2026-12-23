@@ -17,6 +17,7 @@ import { useRecentRooms } from "@/composables/useRecentRooms";
 import { generateRoomId, useRoomProbe } from "@/composables/useRoomProbe";
 import { loadAvatar, saveAvatar } from "@/modules/avatarPreference";
 import { usernameKey } from "@/modules/constants";
+import { readStored } from "@/modules/deviceStorage";
 import type { TableScene } from "@/modules/table3d/scene";
 import { useRootStore } from "@/stores/root";
 import SparklesIcon from "@primeicons/vue/sparkles";
@@ -31,7 +32,7 @@ const { save: saveRecentRoom } = useRecentRooms();
 
 // A link to a room lands here for a name first, carrying the room along.
 const { room: linkedRoom, deck: linkedDeck, role: linkedRole } = route.query;
-const username = ref(localStorage.getItem(usernameKey) ?? "");
+const username = ref(readStored(usernameKey) ?? "");
 const roomId = ref(typeof linkedRoom === "string" ? linkedRoom : "");
 const role = ref<ParticipantRole>(linkedRole === "spectator" ? "spectator" : "voter");
 const pickedDeck = ref<DeckId>(

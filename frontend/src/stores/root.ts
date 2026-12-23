@@ -1,6 +1,7 @@
 import { ref } from "vue";
 import { defineStore } from "pinia";
 import { usernameKey } from "@/modules/constants";
+import { writeStored } from "@/modules/deviceStorage";
 
 /**
  * The name this visitor confirmed, handed from Home or the deck chooser
@@ -20,7 +21,7 @@ export const useRootStore = defineStore("root", () => {
    */
   function setUsername(name: string) {
     username.value = name;
-    localStorage.setItem(usernameKey, name);
+    writeStored(usernameKey, name);
   }
 
   /**
