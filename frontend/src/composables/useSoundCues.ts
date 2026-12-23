@@ -1,5 +1,6 @@
 import { ref } from "vue";
 import { soundCuesKey } from "@/modules/constants";
+import { readStored, writeStored } from "@/modules/deviceStorage";
 
 type Note = {
   freq: number;
@@ -9,7 +10,7 @@ type Note = {
 };
 
 // Module scope so every caller shares one preference and one AudioContext.
-const soundCuesEnabled = ref(localStorage.getItem(soundCuesKey) === "true");
+const soundCuesEnabled = ref(readStored(soundCuesKey) === "true");
 let audioCtx: AudioContext | null = null;
 let lastCueAt = 0;
 
@@ -35,9 +36,15 @@ function playNote(ctx: AudioContext, { freq, startOffset, duration }: Note) {
   osc.stop(start + duration + 0.05);
 }
 
+// Another tab may have changed Sound since this tab last rendered. With
+// storage blocked there is nothing to read, so this tab's choice stands.
+function syncSoundCues() {
+  const stored = readStored(soundCuesKey);
+  if (stored !== undefined) soundCuesEnabled.value = stored === "true";
+}
+
 function playCue(notes: Note[]) {
-  // Another tab may have changed Sound since this tab last rendered.
-  soundCuesEnabled.value = localStorage.getItem(soundCuesKey) === "true";
+  syncSoundCues();
   if (!soundCuesEnabled.value) return;
   const now = performance.now();
   if (now - lastCueAt < CUE_DEBOUNCE_MS) return;
@@ -71,7 +78,7 @@ function playNewRoundCue() {
 
 function toggleSoundCues() {
   soundCuesEnabled.value = !soundCuesEnabled.value;
-  localStorage.setItem(soundCuesKey, String(soundCuesEnabled.value));
+  writeStored(soundCuesKey, String(soundCuesEnabled.value));
   // The enabling click is the user gesture browsers require before audio
   // may play; use it to unlock the context and confirm sound works.
   if (soundCuesEnabled.value) playNewRoundCue();
@@ -88,7 +95,7 @@ export function useSoundCues() {
 
 /** Table foley shares the user's opt-in and the existing audio context. */
 export function tableAudio() {
-  if (!soundCuesEnabled.value || document.hidden || localStorage.getItem(soundCuesKey) !== "true")
-    return null;
+  syncSoundCues();
+  if (!soundCuesEnabled.value || document.hidden) return null;
   return getContext();
 }

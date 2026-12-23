@@ -11,6 +11,7 @@ import type { RoomReaction } from "@/composables/useReactions";
 import { useRoomSession } from "@/composables/useRoomSession";
 import { useTableFeed } from "@/composables/useTableFeed";
 import { useVoteInput } from "@/composables/useVoteInput";
+import { readStored, writeStored } from "@/modules/deviceStorage";
 import { reactionLabels } from "@/modules/reactionLabels";
 import {
   discussionHighlights,
@@ -120,19 +121,19 @@ function pickDiscussion(next: DiscussionFocus) {
 
 const nameplates = useTemplateRef("nameplates");
 const dragState = ref<"play" | "withdraw" | "cancel" | null>(null);
-const shortcuts = ref(localStorage.getItem("table-shortcuts") !== "off");
+const shortcuts = ref(readStored("table-shortcuts") !== "off");
 /** A touch screen has no keys to press, so its hints leave them out. */
 const touch = matchMedia("(pointer: coarse)").matches;
 const keyHints = computed(() => shortcuts.value && !touch);
-const savedCamera = localStorage.getItem("table-camera");
+const savedCamera = readStored("table-camera");
 const preset = ref<Preset>(presets.find((value) => value === savedCamera) ?? "Auto");
 watch(preset, (value) => {
-  localStorage.setItem("table-camera", value);
+  writeStored("table-camera", value);
   void props.scene.takeSeat(isVoter.value, 0.5, value);
 });
 watch(shortcuts, (enabled) => {
   cancelPending();
-  localStorage.setItem("table-shortcuts", enabled ? "on" : "off");
+  writeStored("table-shortcuts", enabled ? "on" : "off");
 });
 
 props.scene.setHandlers({

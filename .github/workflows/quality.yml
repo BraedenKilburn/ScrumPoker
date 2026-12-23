@@ -53,8 +53,12 @@ jobs:
       - name: Test compiled backend
         run: bun run --cwd backend test:aot
 
+      # The build puts this host in the Content Security Policy and fails
+      # without it. The value matches frontend/.env.sample.
       - name: Build frontend
         run: bun run build
+        env:
+          VITE_SOCKET_URL: ws://localhost:3000
 
       - name: Audit dependencies
         run: bun run audit

@@ -1,5 +1,5 @@
 import { createRoomLifetime } from "../roomLifetime";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { CloseReason } from "@shared/types";
 import { useVoteInput } from "../useVoteInput";
@@ -552,6 +552,63 @@ it("respects Sound being disabled in another tab before a foreground cue", async
   await settleNotifications();
   expect(audioStarts).toEqual([]);
   session.teardownRoomSession();
+});
+
+describe("copying the room link", () => {
+  function copyWith(clipboard: { writeText: () => Promise<void> } | undefined) {
+    const { session } = joinedRoom("alice", { alice: null });
+    // After joining: the session takes a window to mean a whole browser.
+    vi.stubGlobal("window", { location: { href: "https://poker.test/room/room1?role=spectator" } });
+    vi.stubGlobal("navigator", { clipboard });
+    return session;
+  }
+  // Only these two: unstubAllGlobals would drop the storage and socket fakes.
+  const realNavigator = globalThis.navigator;
+  afterEach(() => {
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("navigator", realNavigator);
+  });
+
+  it("says Copied once the browser has copied it", async () => {
+    const writeText = vi.fn(async () => {});
+    const session = copyWith({ writeText });
+
+    await session.copyRoomLink();
+
+    expect(writeText).toHaveBeenCalledWith("https://poker.test/room/room1");
+    expect(session.copiedRoomLink.value).toBe(true);
+  });
+
+  it.each([
+    ["denied", { writeText: () => Promise.reject(new Error("denied")) }],
+    ["unavailable", undefined],
+  ])("says so when the clipboard is %s", async (_, clipboard) => {
+    const session = copyWith(clipboard);
+
+    await session.copyRoomLink();
+
+    expect(session.copiedRoomLink.value).toBe(false);
+    expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ summary: "Link not copied" }));
+  });
+});
+
+it("joins and keeps the sound choice when the browser blocks storage", () => {
+  const working = globalThis.localStorage;
+  const blocked = () => {
+    throw new DOMException("Blocked", "SecurityError");
+  };
+  vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked, removeItem: blocked });
+  try {
+    const { session } = joinedRoom("alice", { alice: null });
+    expect(session.isConnected.value).toBe(true);
+
+    const before = session.soundCuesEnabled.value;
+    session.toggleSoundCues();
+    expect(session.soundCuesEnabled.value).toBe(!before);
+    session.teardownRoomSession();
+  } finally {
+    vi.stubGlobal("localStorage", working);
+  }
 });
 
 describe("useRoomSession hosted by another frontend", () => {

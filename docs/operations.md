@@ -42,6 +42,14 @@ The production compose file sends backend logs to the host's journal (Docker's `
 | `HEALTH_MAX_RSS_MB` | `400`    | RSS above this marks `/health` degraded and warns in the stats line. |
 | `STATS_INTERVAL_MS` | `300000` | How often the stats line is logged (5 minutes).                      |
 
+## Container limits
+
+The production compose file runs the backend with a read-only filesystem, no Linux capabilities and a 512 MB memory limit. If you raise `HEALTH_MAX_RSS_MB`, raise `mem_limit` and `memswap_limit` too: past the limit the process is killed and restarted, which ends every room.
+
+## Content Security Policy
+
+`frontend/csp.ts` writes the policy into `index.html` as a `<meta>` tag at build time. It allows connections only to the site itself and the host in `VITE_SOCKET_URL`, and needs no web server setup. Browsers ignore `frame-ancestors` in a `<meta>`, so send `X-Frame-Options: DENY` from the web server to block framing.
+
 ## External alerting (manual setup)
 
 **Uptime (Uptime Kuma).** Add an **HTTP(s) – Json Query** monitor:

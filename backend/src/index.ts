@@ -88,7 +88,10 @@ export const server = Bun.serve<WebSocketData>({
     return new Response("Upgrade failed", { status: 500 });
   },
   websocket: {
-    idleTimeout: 960,
+    // How long a member who vanished without closing (lost Wi-Fi, a sleeping
+    // laptop) still looks present; their grace period starts after it. Pings
+    // keep a quiet but live connection open.
+    idleTimeout: 120,
     sendPings: true,
     open(ws) {
       membership.arrive(ws);

@@ -6,6 +6,7 @@ import { useToast } from "primevue/usetoast";
 import { decks, isDeckId, normalizeRoomId, type DeckId, type ServerMessage } from "@shared/types";
 import { loadAvatar, saveAvatar } from "@/modules/avatarPreference";
 import { sessionIdStorageKey, usernameKey } from "@/modules/constants";
+import { readStored } from "@/modules/deviceStorage";
 import {
   createRoomConnection,
   type ConnectionStatus,
@@ -63,7 +64,7 @@ function createSession(id: string, options: SessionOptions) {
   const { soundCuesEnabled, toggleSoundCues, playRevealCue, playNewRoundCue } = useSoundCues();
 
   const connectionStatus = ref<ConnectionStatus>("disconnected");
-  const usernameModel = ref(localStorage.getItem(usernameKey) ?? "");
+  const usernameModel = ref(readStored(usernameKey) ?? "");
   const copiedRoomLink = ref(false);
   const adminSheetOpen = ref(false);
 
@@ -349,12 +350,18 @@ function createSession(id: string, options: SessionOptions) {
     connection?.removeParticipant(name);
   }
 
-  function copyRoomLink() {
+  async function copyRoomLink() {
     // Strip our own `?role=spectator` so invitees pick their own role in the
     // welcome dialog; keep `?deck=` since that's an intentional room hint.
     const url = new URL(window.location.href);
     url.searchParams.delete("role");
-    navigator.clipboard.writeText(url.toString());
+    try {
+      // Rejects when the browser denies it; missing altogether over plain HTTP.
+      await navigator.clipboard.writeText(url.toString());
+    } catch {
+      addErrorNotification("Link not copied", "Copy it from the address bar instead.");
+      return;
+    }
     copiedRoomLink.value = true;
     setTimeout(() => (copiedRoomLink.value = false), 2000);
   }

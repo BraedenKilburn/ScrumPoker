@@ -11,6 +11,7 @@ function setup(url = new URL("ws://localhost:3000/?roomId=r&username=u")) {
   const sockets: FakeSocket[] = [];
   const messages: ServerMessage[] = [];
   const statuses: ConnectionStatus[] = [];
+  const network = { offline: false, listeners: new Set<() => void>() };
 
   const connection: RoomConnection = createRoomConnection({
     url,
@@ -21,6 +22,13 @@ function setup(url = new URL("ws://localhost:3000/?roomId=r&username=u")) {
       sockets.push(socket);
       return socket;
     },
+    network: {
+      isOffline: () => network.offline,
+      onOnline: (callback) => {
+        network.listeners.add(callback);
+        return () => network.listeners.delete(callback);
+      },
+    },
   });
 
   return {
@@ -29,11 +37,18 @@ function setup(url = new URL("ws://localhost:3000/?roomId=r&username=u")) {
     messages,
     statuses,
     latest: () => sockets[sockets.length - 1]!,
+    network,
+    comeOnline: () => {
+      network.offline = false;
+      network.listeners.forEach((listener) => listener());
+    },
   };
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // The top of the jitter range: every wait is the full backoff step.
+  vi.spyOn(Math, "random").mockReturnValue(1);
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -141,9 +156,9 @@ describe("createRoomConnection", () => {
       expect(sockets).toHaveLength(2);
     });
 
-    it("backs off exponentially: 1s, 2s, 4s, 8s, 16s", () => {
+    it("backs off exponentially: 1s, 2s, 4s, 8s, 16s, 32s", () => {
       const { sockets, latest } = setup();
-      const delays = [1000, 2000, 4000, 8000, 16000];
+      const delays = [1000, 2000, 4000, 8000, 16000, 32000];
 
       delays.forEach((delay, i) => {
         latest().emitClose(1006);
@@ -158,14 +173,14 @@ describe("createRoomConnection", () => {
     it("gives up after the attempt cap with a synthetic roomClosed", () => {
       const { latest, statuses, messages, sockets } = setup();
 
-      // Exhaust all five reconnect attempts.
-      for (let attempt = 0; attempt < 5; attempt++) {
+      // Exhaust all six reconnect attempts.
+      for (let attempt = 0; attempt < 6; attempt++) {
         latest().emitClose(1006);
         vi.advanceTimersByTime(1000 * 2 ** attempt);
       }
-      expect(sockets).toHaveLength(6);
+      expect(sockets).toHaveLength(7);
 
-      // The sixth failure trips the cap.
+      // The seventh failure trips the cap.
       latest().emitClose(1006);
 
       expect(statuses.at(-1)).toBe("failed");
@@ -189,6 +204,79 @@ describe("createRoomConnection", () => {
       expect(sockets).toHaveLength(2);
       vi.advanceTimersByTime(1);
       expect(sockets).toHaveLength(3);
+    });
+  });
+
+  describe("jitter", () => {
+    it("shortens a wait by up to half", () => {
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      const { sockets, latest } = setup();
+
+      latest().emitClose(1006);
+      vi.advanceTimersByTime(499);
+      expect(sockets).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(sockets).toHaveLength(2);
+    });
+  });
+
+  describe("coming back online", () => {
+    it("never gives up while offline, then retries within the first backoff step", () => {
+      const { sockets, latest, statuses, network, comeOnline } = setup();
+      latest().emitOpen();
+      network.offline = true;
+
+      latest().emitClose(1006);
+      for (let attempt = 0; attempt < 10; attempt++) {
+        vi.advanceTimersByTime(15_000);
+        latest().emitClose(1006);
+      }
+      expect(statuses.at(-1)).toBe("reconnecting");
+      const before = sockets.length;
+
+      comeOnline();
+      vi.advanceTimersByTime(1000);
+      expect(sockets).toHaveLength(before + 1);
+    });
+
+    it("cuts a long backoff short, without a second attempt when it would have ended", () => {
+      const { sockets, latest, comeOnline } = setup();
+      for (const delay of [1000, 2000, 4000]) {
+        latest().emitClose(1006);
+        vi.advanceTimersByTime(delay);
+      }
+      latest().emitClose(1006); // now waiting 8s
+      expect(sockets).toHaveLength(4);
+
+      comeOnline();
+      vi.advanceTimersByTime(1000);
+      expect(sockets).toHaveLength(5);
+      latest().emitOpen();
+      vi.advanceTimersByTime(60_000);
+      expect(sockets).toHaveLength(5);
+    });
+
+    it("leaves a live connection alone", () => {
+      const { sockets, latest, comeOnline } = setup();
+      latest().emitOpen();
+
+      comeOnline();
+      vi.advanceTimersByTime(60_000);
+      expect(sockets).toHaveLength(1);
+    });
+
+    it.each([
+      ["leaving", (t: ReturnType<typeof setup>) => t.connection.disconnect()],
+      [
+        "the room closing",
+        (t: ReturnType<typeof setup>) => t.latest().emitClose(1000, CloseReason.RoomClosed),
+      ],
+    ])("stops listening after %s", (_, end) => {
+      const t = setup();
+      t.latest().emitOpen();
+      end(t);
+
+      expect(t.network.listeners.size).toBe(0);
     });
   });
 
