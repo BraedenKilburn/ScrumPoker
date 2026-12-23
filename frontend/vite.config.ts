@@ -3,7 +3,7 @@ import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vitest/config";
 import vue from "@vitejs/plugin-vue";
 import vueDevTools from "vite-plugin-vue-devtools";
-import { cspPlugin } from "./csp";
+import { cspPlugin } from "./csp.ts";
 
 // https://vitejs.dev/config/
 export default defineConfig({

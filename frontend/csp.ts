@@ -44,7 +44,10 @@ export function cspPlugin(): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(html) {
-        if (!socketUrl) throw new Error("VITE_SOCKET_URL must be set to build the frontend");
+        if (!socketUrl)
+          throw new Error(
+            "VITE_SOCKET_URL must be set to build the frontend (see frontend/.env.sample)",
+          );
         if (!html.includes(CHARSET))
           throw new Error("index.html has no charset to put the CSP after");
         // Before every script, and after the charset, which must come early.
