@@ -23,25 +23,40 @@ const NotFoundView: AsyncComponentLoader = () => import("@/views/NotFoundView.vu
 const intentEvents = ["pointerdown", "keydown"] as const;
 
 /**
- * Fetch the room and deck-chooser chunks on the visitor's first tap or
- * keystroke, so joining a room waits only on the room probe and the
- * socket, not on a chunk download. Typing a name and room code takes far
- * longer than the fetch. Waiting for intent (rather than load/idle) keeps
- * the fetch off the bandwidth first paint needs on slow connections, and
- * visitors who never interact never pay for it. The loaders are the
- * routes' own, so the router reuses the already-resolved modules.
+ * Fetch the views a join leads to on the visitor's first tap or keystroke,
+ * so joining a room waits only on the room probe and the socket, not on a
+ * chunk download. Typing a name and room code takes far longer than the
+ * fetch. Waiting for intent (rather than load/idle) keeps the fetch off the
+ * bandwidth first paint needs on slow connections, and visitors who never
+ * interact never pay for it. The loaders are the routes' own, so the router
+ * reuses the already-resolved modules.
+ *
+ * Under /3d a join leads to the 3D table; everywhere else, to the classic
+ * room or its deck chooser. A visitor who starts in 3D and moves to a
+ * classic page gets the classic views on their first tap there.
  */
 export function prefetchRoomViews() {
+  let tableFetched = false;
   const prefetch = () => {
+    if (/^\/3d(\/|$)/.test(window.location.pathname)) {
+      if (!tableFetched) prefetchTable();
+      tableFetched = true;
+      return;
+    }
     for (const type of intentEvents) window.removeEventListener(type, prefetch, true);
-    // A failed prefetch is only a missed head start; navigation imports
-    // the chunk itself and surfaces any error there.
-    roomView().catch(() => {});
+    prefetchClassicRoom();
     deckChooserView().catch(() => {});
   };
   for (const type of intentEvents) {
     window.addEventListener(type, prefetch, { capture: true, passive: true });
   }
+}
+
+/** Fetch the classic room once a link to it is pointed at. */
+export function prefetchClassicRoom() {
+  // A failed prefetch is only a missed head start; navigation imports
+  // the chunk itself and surfaces any error there.
+  roomView().catch(() => {});
 }
 
 /** Fetch the 3D table, which is a heavy one, once a link to it is pointed at. */
