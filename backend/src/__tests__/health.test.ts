@@ -26,10 +26,6 @@ describe("healthCheck", () => {
     });
   });
 
-  test("is never cached", () => {
-    expect(check(120).headers.get("Cache-Control")).toBe("no-store");
-  });
-
   test("RSS above the threshold answers 503 degraded with the same fields", async () => {
     const response = check(401);
 

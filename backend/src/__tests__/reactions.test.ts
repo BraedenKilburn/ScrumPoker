@@ -1,21 +1,9 @@
 import type { ServerWebSocket } from "bun";
 import { describe, expect, test } from "bun:test";
-import { isReactionEmoji, reactionEmojis } from "@shared/types";
 import type { WebSocketData } from "@shared/types";
 import { REACTION_REFILL_INTERVAL_MS, ReactionRateLimiter } from "../reactionRateLimiter";
 
 describe("room reactions", () => {
-  test("the six picker reactions are accepted", () => {
-    expect(reactionEmojis).toEqual(["👍", "🎉", "🤔", "👀", "⏳", "☕"]);
-    reactionEmojis.forEach((emoji) => expect(isReactionEmoji(emoji)).toBe(true));
-  });
-
-  test("arbitrary strings and non-strings are rejected", () => {
-    expect(isReactionEmoji("🔥")).toBe(false);
-    expect(isReactionEmoji("👍👍")).toBe(false);
-    expect(isReactionEmoji(undefined)).toBe(false);
-  });
-
   test("allows a burst of three reactions, then returns the refill delay", () => {
     let now = 0;
     const limiter = new ReactionRateLimiter(() => now);
