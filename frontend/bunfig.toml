@@ -1,0 +1,8 @@
+# This file hides the root bunfig.toml from commands run in this folder, so
+# [run] is repeated here. Without it, `bun run dev` would use Node for Vite.
+[run]
+bun = true
+
+[test]
+root = "src"
+preload = ["./test-setup.ts"]

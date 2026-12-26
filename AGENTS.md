@@ -8,7 +8,7 @@
 
 - Dev stack: `docker compose -f docker-compose.dev.yml up --build`
 - Prod stack: `docker compose -f docker-compose.prod.yml up --build`
-- Frontend: `bun run dev`, `bun run build`, `bun run type-check`, `bun run lint` (`bun lint`), `bun run fmt` (`bun fmt`)
+- Frontend: `bun run dev`, `bun run build`, `bun run type-check`, `bun run lint` (`bun lint`), `bun run fmt` (`bun fmt`), `bun run test`
 - Backend: `bun --watch src/index.ts` for local dev, `bun run type-check` (`bun check`), `bun test` for coverage-enabled tests
 - Workspace checks: `bun run lint`, `bun run fmt`, `bun run type-check`, `bun run test`
 - The pre-commit hook (`lefthook.yml`) formats and lints staged files and runs the whole type-check and test suite. When you're about to commit, let it be the final full run.
@@ -26,7 +26,8 @@
 
 - Frontend env files come from `frontend/.env.sample`; create `frontend/.env.development` and `frontend/.env.production` from it.
 - Frontend reads `VITE_SOCKET_URL`.
-- Frontend Vite alias `@` points to `frontend/src`.
+- Frontend Vite alias `@` points to `frontend/src`. `frontend/tsconfig.json` repeats the aliases for `bun test`.
+- Frontend tests import from `vitest`, which is built into `bun test`; the package isn't installed. `frontend/test-setup.ts` compiles `.vue` files for them. Run them with `--isolate`, as the script does, so files can't affect each other.
 - Frontend dev server runs on port `8080`. It polls for file changes only with `VITE_USE_POLLING=true`, which `docker-compose.dev.yml` sets.
 - Backend entrypoint is `backend/src/index.ts`.
 - The Docker release image runs the backend as an executable made by `bun compile` (no JIT, shell or `bun` inside, so no `docker exec ... bun`). Type errors fail that build, and anything read from disk at runtime must be embedded with `--asset`. Run `bun run test:aot` in `backend/` after backend changes.

@@ -283,7 +283,7 @@ All of H1, H2, H3 and M3 are fixed within these bounds. `LiveClientRegistered` i
   - `frontend/src/modules/roomState.ts`: `clearRound` and `roundCleared`, which skips the reset when `by === me`;
   - `ownVoteConfirmed`, which compares against the unchanged round.
 - **Reproduced** two ways:
-  - against the real `createRoomState`: `audit/repro/adminClear.repro.test.ts` fails with `expected '5' to be undefined` (copy it into `frontend/src/modules/__tests__/` to run it under vitest);
+  - against the real `createRoomState`: `audit/repro/adminClear.repro.test.ts` fails with `expected '5' to be undefined` (copy it into `frontend/src/modules/__tests__/` to run it with `bun test`);
   - end to end, on the real server: the N1 scenario in `audit/repro/voteReplica.repro.ts`.
 - **Where it came from:** this is a regression from the code-review fix. Before that fix, Clear moved the round forward optimistically, so the stale `ownVote` was ignored.
 - **A second trace with the same cause:** a Clear that the server refuses still resets the hand locally, and nothing restores it. This happens when the admin transfers the role and clicks New Round before the transfer echo arrives. It predates the spec.
