@@ -1,14 +1,30 @@
 version: 2
 updates:
-  - package-ecosystem: npm
+  - package-ecosystem: bun
     directory: /
     schedule:
       interval: weekly
     groups:
+      # Kept apart so a visual change in the 3D table can't block the other
+      # updates. Excluded below too: a refresh of an open PR ignores group order.
+      three:
+        patterns:
+          - three
+          - "@types/three"
       production-dependencies:
         dependency-type: production
       development-dependencies:
         dependency-type: development
+        exclude-patterns:
+          - three
+          - "@types/three"
+    ignore:
+      # Bumped by hand: the frontend is held on 6 (vue-tsc cannot run on 7 yet)
+      # while the backend uses 7, and Dependabot would treat both as one version.
+      - dependency-name: typescript
+      # Matches the Node major in .node-version.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
