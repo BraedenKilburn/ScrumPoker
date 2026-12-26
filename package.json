@@ -7,10 +7,10 @@
   ],
   "scripts": {
     "prepare": "lefthook install || echo 'lefthook: hooks not installed (no git repository, or lefthook unavailable) — expected inside a Docker build'",
-    "lint": "oxlint frontend backend shared scripts",
-    "lint:fix": "oxlint --fix frontend backend shared scripts",
-    "fmt": "oxfmt --write frontend backend shared scripts .github package.json lefthook.yml docker-compose.dev.yml docker-compose.prod.yml",
-    "fmt:check": "oxfmt --check frontend backend shared scripts .github package.json lefthook.yml docker-compose.dev.yml docker-compose.prod.yml",
+    "lint": "bun lint --deny-warnings frontend backend shared scripts",
+    "lint:fix": "bun lint --no-script --fix frontend backend shared scripts",
+    "fmt": "bun fmt frontend backend shared scripts .github package.json lefthook.yml docker-compose.dev.yml docker-compose.prod.yml",
+    "fmt:check": "bun fmt --no-script --check frontend backend shared scripts .github package.json lefthook.yml docker-compose.dev.yml docker-compose.prod.yml",
     "type-check": "bun run --parallel --no-exit-on-error --workspaces type-check",
     "test": "bun run --parallel --no-exit-on-error --workspaces test",
     "build": "bun run --cwd frontend build",
@@ -19,9 +19,7 @@
     "validate:shell": "shellcheck scripts/*.sh"
   },
   "devDependencies": {
-    "lefthook": "^2.3.2",
-    "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0"
+    "lefthook": "^2.3.2"
   },
   "packageManager": "bun@1.5.0"
 }

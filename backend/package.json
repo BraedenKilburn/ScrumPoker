@@ -4,17 +4,16 @@
   "scripts": {
     "build": "bun compile --trim src/index.ts --outfile dist/server",
     "seed": "bun scripts/seed-room.ts",
-    "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check",
-    "lint": "oxlint",
-    "lint:fix": "oxlint --fix",
-    "type-check": "tsc --noEmit -p tsconfig.json",
+    "fmt": "bun fmt",
+    "fmt:check": "bun fmt --no-script --check",
+    "lint": "bun lint --deny-warnings",
+    "lint:fix": "bun lint --no-script --fix",
+    "type-check": "bun check",
     "test": "bun test --coverage",
     "test:aot": "bun test --aot",
     "test:watch": "bun test --watch --coverage"
   },
   "devDependencies": {
-    "@types/bun": "^1.5.0",
-    "typescript": "^7.0.2"
+    "@types/bun": "^1.5.0"
   }
 }

@@ -136,11 +136,11 @@ flowchart LR
 
 Rooms live only in the server's memory. There is no database, and a room is gone once its admin leaves. The message types in `shared/types.ts` are the contract between the two sides.
 
-| Layer    | Built with                                                           |
-| -------- | -------------------------------------------------------------------- |
-| Frontend | Vue 3, TypeScript, Vite, Pinia, PrimeVue, three.js, native CSS       |
-| Backend  | Bun's built-in WebSocket server, TypeScript, no runtime dependencies |
-| Tooling  | Oxlint, Oxfmt, Vitest, `bun test`, Lefthook, GitHub Actions          |
+| Layer    | Built with                                                             |
+| -------- | ---------------------------------------------------------------------- |
+| Frontend | Vue 3, TypeScript, Vite, Pinia, PrimeVue, three.js, native CSS         |
+| Backend  | Bun's built-in WebSocket server, TypeScript, no runtime dependencies   |
+| Tooling  | Bun (lint, format, type-check, test), Vitest, Lefthook, GitHub Actions |
 
 ```text
 ├── frontend/   Vue app: views, composables, and the 3D scene
@@ -158,8 +158,8 @@ Run checks for the whole workspace from the repository root:
 
 | Command              | What it does                                        |
 | -------------------- | --------------------------------------------------- |
-| `bun run lint`       | Lint with Oxlint (`lint:fix` applies fixes)         |
-| `bun run fmt`        | Format with Oxfmt (`fmt:check` only checks)         |
+| `bun run lint`       | Lint with `bun lint` (`lint:fix` applies fixes)     |
+| `bun run fmt`        | Format with `bun fmt` (`fmt:check` only checks)     |
 | `bun run type-check` | Type-check the frontend and backend                 |
 | `bun run test`       | Run both test suites, with coverage for the backend |
 | `bun run build`      | Build the frontend for production                   |

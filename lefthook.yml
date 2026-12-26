@@ -3,8 +3,11 @@
 # enough to interrupt normal commits, move the whole-repository typecheck and
 # test jobs to a parallel pre-push hook.
 #
-# The staged-file group stays sequential so oxfmt rewrites and re-stages files
-# before oxlint reads them. That group, typechecking, and tests run in parallel.
+# The staged-file group stays sequential so bun fmt rewrites and re-stages files
+# before bun lint reads them. That group, typechecking, and tests run in parallel.
+#
+# --no-script: without it, bun fmt and bun lint would run the package.json
+# scripts of the same name, which cover the whole repository.
 
 pre-commit:
   parallel: true
@@ -14,12 +17,12 @@ pre-commit:
         jobs:
           - name: format
             glob: "*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,vue,css,json,yml,yaml}"
-            run: bun run oxfmt --write {staged_files}
+            run: bun fmt --no-script {staged_files}
             stage_fixed: true
 
           - name: lint
             glob: "*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,vue}"
-            run: bun run oxlint {staged_files}
+            run: bun lint --no-script --deny-warnings {staged_files}
 
     - name: typecheck
       run: bun run type-check
