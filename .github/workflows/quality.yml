@@ -21,6 +21,14 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7.0.1
 
+      # The slowest step, and it needs only the checkout, so it runs behind
+      # everything else. The last step waits for it.
+      # --wait fails it unless the container's health check passes.
+      - name: Build and start backend release image
+        id: release-image
+        background: true
+        run: docker compose -f docker-compose.prod.yml up --build --detach --wait --wait-timeout 60 backend
+
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2.2.0
         with:
@@ -36,39 +44,41 @@ jobs:
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
 
-      - name: Lint
-        run: bun run lint
+      # These run at the same time, so none may write a file another one reads.
+      # A failure doesn't stop the others: each reports its own result.
+      - parallel:
+          - name: Lint
+            run: bun run lint
 
-      - name: Check formatting
-        run: bun run fmt:check
+          - name: Check formatting
+            run: bun run fmt:check
 
-      - name: Type-check
-        run: bun run type-check
+          - name: Type-check
+            run: bun run type-check
 
-      - name: Test
-        run: bun run test
+          - name: Test
+            run: bun run test
 
-      # Production runs the ahead-of-time compiled backend, so run its tests
-      # compiled too, not only under the JIT.
-      - name: Test compiled backend
-        run: bun run --cwd backend test:aot
+          # Production runs the ahead-of-time compiled backend, so run its tests
+          # compiled too, not only under the JIT.
+          - name: Test compiled backend
+            run: bun run --cwd backend test:aot
 
-      # The build puts this host in the Content Security Policy and fails
-      # without it. The value matches frontend/.env.sample.
-      - name: Build frontend
-        run: bun run build
-        env:
-          VITE_SOCKET_URL: ws://localhost:3000
+          # The build puts this host in the Content Security Policy and fails
+          # without it. The value matches frontend/.env.sample.
+          - name: Build frontend
+            run: bun run build
+            env:
+              VITE_SOCKET_URL: ws://localhost:3000
 
-      - name: Audit dependencies
-        run: bun run audit
+          - name: Audit dependencies
+            run: bun run audit
 
-      - name: Validate Compose files
-        run: bun run validate:compose
+          - name: Validate Compose files
+            run: bun run validate:compose
 
-      - name: Check deployment shell scripts
-        run: bun run validate:shell
+          - name: Check deployment shell scripts
+            run: bun run validate:shell
 
-      # --wait fails the job unless the container's health check passes.
-      - name: Build and start backend release image
-        run: docker compose -f docker-compose.prod.yml up --build --detach --wait --wait-timeout 60 backend
+      - name: Wait for the backend release image
+        wait: release-image
