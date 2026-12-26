@@ -19,9 +19,9 @@
     "validate:shell": "shellcheck scripts/*.sh"
   },
   "devDependencies": {
-    "lefthook": "^2.3.2",
-    "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0"
+    "lefthook": "^2.3.3",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0"
   },
   "packageManager": "bun@1.5.0"
 }
