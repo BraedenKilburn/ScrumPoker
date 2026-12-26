@@ -75,7 +75,7 @@ Open <http://localhost:8080>. The backend listens on `ws://localhost:3000`, and 
 
 <br>
 
-You need [Bun](https://bun.sh) 1.5 or later and Node 24 (pinned in `.node-version`; Vite and Vitest run under Node). After cloning and creating the environment file as above, install once from the repository root:
+You need [Bun](https://bun.sh) 1.5 or later (Node isn't needed: `bunfig.toml` runs Vite and Vitest under Bun too). After cloning and creating the environment file as above, install once from the repository root:
 
 ```bash
 bun install
