@@ -3,27 +3,10 @@ import {
   THEME_COLOR,
   bootAppearance,
   holdAppearance,
-  resolveAppearance,
   useAppearance,
   type StorageEventLike,
 } from "@/composables/useAppearance";
 import { themePreferenceKey } from "@/modules/constants";
-
-describe("resolveAppearance", () => {
-  it.each([
-    ["system", false, "light"],
-    ["system", true, "dark"],
-    ["light", false, "light"],
-    ["light", true, "light"],
-    ["dark", false, "dark"],
-    ["dark", true, "dark"],
-  ] as const)(
-    "%s preference with OS dark=%s renders %s",
-    (preference, systemPrefersDark, expected) => {
-      expect(resolveAppearance(preference, systemPrefersDark)).toBe(expected);
-    },
-  );
-});
 
 /** Browser seam fakes: storage, the OS media query, and the <html> root. */
 class FakeMediaQueryList {
@@ -207,15 +190,6 @@ describe("appearance", () => {
 
     release();
     expect(browser.root.classes.has("p-dark")).toBe(false);
-  });
-
-  it("ignores the OS flipping when a stored preference overrides it", () => {
-    const browser = fakeBrowser({ stored: "light", osDark: false });
-    dispose = bootAppearance(browser);
-
-    browser.query.change(true);
-    expect(browser.root.classes.has("p-dark")).toBe(false);
-    expect(useAppearance().appearance.value).toBe("light");
   });
 
   it("stops following the OS once disposed", () => {

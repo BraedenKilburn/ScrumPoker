@@ -47,7 +47,7 @@ const store = useRootStore();
 const router = useRouter();
 const { rooms: recentRooms, save: saveRecentRoom, clear: clearRecentRooms } = useRecentRooms();
 
-const { resolvedAction } = useRoomProbe(roomId);
+const { resolvedAction, recentCheck } = useRoomProbe(roomId);
 const submitting = ref(false);
 
 function joinRoom(id: string, deck?: DeckId, role?: ParticipantRole) {
@@ -86,18 +86,25 @@ async function submit() {
     return;
   }
 
-  submitting.value = true;
-  const result = await checkRoom(typedRoomId);
-  submitting.value = false;
+  // The probe has usually just answered for this ID; ask again only if not.
+  let result = recentCheck(typedRoomId);
+  if (!result) {
+    submitting.value = true;
+    result = await checkRoom(typedRoomId);
+    submitting.value = false;
+  }
 
+  // The chooser checks again on arrival, so a room opened since the
+  // answer still gets joined.
   if (result && !result.exists) {
     router.push({ name: "DeckChooser", params: { id: typedRoomId }, query: chooserQuery });
     return;
   }
 
   // Room exists — or the check failed, which must never block someone
-  // from entering a room: join directly.
-  joinRoom(typedRoomId, undefined, role);
+  // from entering a room: join directly. A live room ignores the deck; one
+  // that closed since the answer is recreated on it.
+  joinRoom(typedRoomId, result?.deck ?? undefined, role);
 }
 
 function useRecentRoom(recentRoom: RecentRoom) {

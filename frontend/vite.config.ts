@@ -4,10 +4,11 @@ import { defineConfig } from "vitest/config";
 import vue from "@vitejs/plugin-vue";
 import vueDevTools from "vite-plugin-vue-devtools";
 import { cspPlugin } from "./csp.ts";
+import { preloadPlugin } from "./preload.ts";
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [vue(), vueDevTools(), cspPlugin()],
+  plugins: [vue(), vueDevTools(), preloadPlugin(), cspPlugin()],
   build: {
     rollupOptions: {
       output: {

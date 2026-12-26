@@ -17,56 +17,20 @@ describe("Logger", () => {
     consoleErrorSpy.mockClear();
   });
 
-  describe("info", () => {
-    it("should log info message with timestamp", () => {
-      logger.info("test info message");
-      expect(consoleLogSpy).toHaveBeenCalledTimes(1);
-      expect(consoleLogSpy.mock.calls[0][0]).toContain("[INFO]");
-      expect(consoleLogSpy.mock.calls[0][0]).toContain("test info message");
-    });
-
-    it("should log info message with additional data if provided", () => {
+  it.each(["info", "warn", "error"] as const)(
+    "%s logs the tagged message and its data",
+    (level) => {
+      const spy = level === "error" ? consoleErrorSpy : consoleLogSpy;
       const data = { key: "value" };
-      logger.info("test info with data", data);
-      expect(consoleLogSpy).toHaveBeenCalledTimes(1);
-      expect(consoleLogSpy.mock.calls[0][0]).toContain("test info with data");
-      expect(consoleLogSpy.mock.calls[0][1]).toBe(data);
-    });
-  });
 
-  describe("warn", () => {
-    it("should log warning message with timestamp", () => {
-      logger.warn("test warning message");
-      expect(consoleLogSpy).toHaveBeenCalledTimes(1);
-      expect(consoleLogSpy.mock.calls[0][0]).toContain("[WARN]");
-      expect(consoleLogSpy.mock.calls[0][0]).toContain("test warning message");
-    });
+      logger[level]("test message", data);
 
-    it("should log warning message with additional data if provided", () => {
-      const data = { key: "value" };
-      logger.warn("test warning with data", data);
-      expect(consoleLogSpy).toHaveBeenCalledTimes(1);
-      expect(consoleLogSpy.mock.calls[0][0]).toContain("test warning with data");
-      expect(consoleLogSpy.mock.calls[0][1]).toBe(data);
-    });
-  });
-
-  describe("error", () => {
-    it("should log error message with timestamp", () => {
-      logger.error("test error message");
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy.mock.calls[0][0]).toContain("[ERROR]");
-      expect(consoleErrorSpy.mock.calls[0][0]).toContain("test error message");
-    });
-
-    it("should log error message with error object if provided", () => {
-      const error = new Error("test error");
-      logger.error("test error with object", error);
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy.mock.calls[0][0]).toContain("test error with object");
-      expect(consoleErrorSpy.mock.calls[0][1]).toBe(error);
-    });
-  });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][0]).toContain(`[${level.toUpperCase()}]`);
+      expect(spy.mock.calls[0][0]).toContain("test message");
+      expect(spy.mock.calls[0][1]).toBe(data);
+    },
+  );
 
   describe("debug", () => {
     it("should log debug message when not in production", () => {

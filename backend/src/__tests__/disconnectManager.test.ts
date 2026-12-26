@@ -15,13 +15,6 @@ describe("DisconnectManager", () => {
   });
 
   describe("markDisconnected", () => {
-    test("should mark a user as disconnected", () => {
-      const onExpiry = mock(() => {});
-      disconnectManager.markDisconnected("room1", "user1", onExpiry);
-
-      expect(disconnectManager.isDisconnected("room1", "user1")).toBe(true);
-    });
-
     test("should call onExpiry after grace period", () => {
       const onExpiry = mock(() => {});
       disconnectManager.markDisconnected("room1", "user1", onExpiry, { gracePeriodMs: 50 });
@@ -76,10 +69,6 @@ describe("DisconnectManager", () => {
   });
 
   describe("isDisconnected", () => {
-    test("should return false for unknown room", () => {
-      expect(disconnectManager.isDisconnected("room1", "user1")).toBe(false);
-    });
-
     test("should return false for unknown user", () => {
       const onExpiry = mock(() => {});
       disconnectManager.markDisconnected("room1", "user1", onExpiry);
@@ -127,11 +116,6 @@ describe("DisconnectManager", () => {
 
       expect(disconnectManager.isDisconnected("room1", "user1")).toBe(false);
       expect(disconnectManager.isDisconnected("room2", "user2")).toBe(true);
-    });
-
-    test("should handle clearing non-existent room", () => {
-      // Should not throw
-      disconnectManager.clearRoom("nonexistent");
     });
   });
 

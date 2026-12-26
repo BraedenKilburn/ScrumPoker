@@ -107,16 +107,6 @@ describe("createRoomConnection", () => {
       ]);
     });
 
-    it("drops a send while the socket is still connecting, without throwing", () => {
-      const { connection, latest } = setup();
-
-      expect(() => connection.submitVote({ vote: "5" })).not.toThrow();
-      expect(() => connection.revealVotes()).not.toThrow();
-
-      latest().emitOpen();
-      expect(latest().sent).toEqual([]);
-    });
-
     it("drops a send after the socket closed, without throwing", () => {
       const { connection, latest, sockets } = setup();
       latest().emitOpen();

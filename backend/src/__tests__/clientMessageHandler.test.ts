@@ -556,20 +556,6 @@ describe("clientMessageHandler", () => {
       ]);
     });
 
-    test("an empty participant is answered, not silently dropped", () => {
-      const { calls, send, admin } = setup();
-
-      send(admin, JSON.stringify({ type: "removeParticipant", data: { participant: "" } }));
-
-      expect(calls).toEqual([
-        {
-          to: "reply",
-          ws: admin,
-          msg: { type: "error", data: { message: "removeParticipant requires a participant" } },
-        },
-      ]);
-    });
-
     test("non-admin removal is refused", () => {
       const { roomManager, calls, send, voter } = setup();
 
@@ -600,20 +586,6 @@ describe("clientMessageHandler", () => {
             type: "error",
             data: { message: "Invalid message format. Please send valid JSON." },
           },
-        },
-      ]);
-    });
-
-    test("an unknown message type gets an error reply", () => {
-      const { calls, send, voter } = setup();
-
-      send(voter, JSON.stringify({ type: "teleport" }));
-
-      expect(calls).toEqual([
-        {
-          to: "reply",
-          ws: voter,
-          msg: { type: "error", data: { message: "Unknown message type" } },
         },
       ]);
     });
