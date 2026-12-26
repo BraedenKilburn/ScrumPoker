@@ -23,7 +23,7 @@ services:
     environment:
       - NODE_ENV=production
     # The host journal keeps these lines across deploys; a json-file log is
-    # deleted with its container, and every deploy replaces the container.
+    # deleted with its container, which a backend deploy replaces.
     # They hold anonymous counts only (see docs/operations.md).
     logging:
       driver: "journald"
