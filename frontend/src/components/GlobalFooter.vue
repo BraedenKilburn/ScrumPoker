@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import packageJson from "../../package.json";
+import { version } from "../../package.json";
 </script>
 
 <template>
@@ -8,7 +8,7 @@ import packageJson from "../../package.json";
     <span class="meta">
       <RouterLink to="/privacy">privacy</RouterLink>
       <span aria-hidden="true">.</span>
-      v{{ packageJson.version }}
+      v{{ version }}
       <span aria-hidden="true">.</span>
       <a href="https://github.com/BraedenKilburn/ScrumPoker" target="_blank" rel="noopener">
         open source

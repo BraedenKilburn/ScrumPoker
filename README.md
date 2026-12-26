@@ -75,7 +75,7 @@ Open <http://localhost:8080>. The backend listens on `ws://localhost:3000`, and 
 
 <br>
 
-You need [Bun](https://bun.sh) 1.5 or later (Node isn't needed: `bunfig.toml` runs Vite and Vitest under Bun too). After cloning and creating the environment file as above, install once from the repository root:
+You need [Bun](https://bun.sh) 1.5 or later (Node isn't needed: `bunfig.toml` runs Vite under Bun too). After cloning and creating the environment file as above, install once from the repository root:
 
 ```bash
 bun install
@@ -136,11 +136,11 @@ flowchart LR
 
 Rooms live only in the server's memory. There is no database, and a room is gone once its admin leaves. The message types in `shared/types.ts` are the contract between the two sides.
 
-| Layer    | Built with                                                             |
-| -------- | ---------------------------------------------------------------------- |
-| Frontend | Vue 3, TypeScript, Vite, Pinia, PrimeVue, three.js, native CSS         |
-| Backend  | Bun's built-in WebSocket server, TypeScript, no runtime dependencies   |
-| Tooling  | Bun (lint, format, type-check, test), Vitest, Lefthook, GitHub Actions |
+| Layer    | Built with                                                           |
+| -------- | -------------------------------------------------------------------- |
+| Frontend | Vue 3, TypeScript, Vite, Pinia, PrimeVue, three.js, native CSS       |
+| Backend  | Bun's built-in WebSocket server, TypeScript, no runtime dependencies |
+| Tooling  | Bun (lint, format, type-check, test), Lefthook, GitHub Actions       |
 
 ```text
 ├── frontend/   Vue app: views, composables, and the 3D scene

@@ -2,6 +2,6 @@
 linker = "isolated"
 
 # Run every tool under Bun, including those whose bin asks for Node (Vite,
-# Vitest, vue-tsc). `bunx` ignores this, so use `bun run <tool>` instead.
+# vue-tsc). `bunx` ignores this, so use `bun run <tool>` instead.
 [run]
 bun = true
