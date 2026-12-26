@@ -26,6 +26,16 @@ description: Build/launch/drive recipe for verifying ScrumPoker changes end-to-e
   `bunx playwright install chromium-headless-shell`, then
   `bun add playwright` in a scratch dir and script against
   `http://localhost:8080`).
+- For `/3d`, use the GPU: headless Chromium otherwise draws WebGL on the CPU
+  (SwiftShader). Dragging the table for 5 s cost 67 CPU-seconds and drew 17
+  frames that way, against 8 CPU-seconds and 360 frames on an M1's GPU. Launch
+  an installed Chromium instead of the headless shell:
+  `chromium.launch({ executablePath: "<path>", args: ["--headless=new",
+  "--use-angle=gl-egl", "--ignore-gpu-blocklist"] })`. On the Arch
+  laptop that's `~/.local/bin/chromium` (write the path out in full). Check that
+  `UNMASKED_RENDERER_WEBGL` names the GPU, and wait about 4 s after the first
+  load, since a fresh profile can reload once. Use SwiftShader only to test a
+  slow GPU on purpose.
 - Useful selectors: `.join-button` (home CTA), `.deck-option` /
   `.footer-cta .cta` (deck chooser), `.deck-chip` / `.change-deck`
   (room header), `.hand-strip .card-btn` (vote cards),
