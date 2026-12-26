@@ -11,11 +11,11 @@ Monitoring and configuration for a running backend.
 ```
 
 - `status` is always present and is exactly `"ok"` or `"degraded"`. Monitors depend on this contract.
-- `version` is the git short SHA passed as the `GIT_SHA` Docker build arg (`scripts/deploy.sh` does this). It reads `"dev"` when the arg isn't set.
+- `version` is the git short SHA passed as the `GIT_SHA` Docker build arg. `scripts/deploy.sh` passes the last commit that changed the backend, so `version` stays the same after a frontend-only deploy and doesn't confirm one. It reads `"dev"` when the arg isn't set.
 - When the backend process's resident memory (RSS) is above `HEALTH_MAX_RSS_MB`, the endpoint answers `503` with `"status": "degraded"`.
 - Responses send `Cache-Control: no-store`.
 
-`scripts/deploy.sh` waits for `/health` to answer `200` with the commit being deployed as its `version`, and rolls back otherwise. The backend image also defines a container `HEALTHCHECK` against it.
+`scripts/deploy.sh` waits for `/health` to answer `200` with that commit as its `version`, and rolls back otherwise. When the backend image is unchanged, the running container and its rooms are kept, unless `/health` was already failing before the update: then the container is replaced. The backend image also defines a container `HEALTHCHECK` against it.
 
 ## Stats log line
 
@@ -27,7 +27,7 @@ Every `STATS_INTERVAL_MS` the backend logs one line:
 
 `absentMembers` counts members inside their reconnect grace period. Above `HEALTH_MAX_RSS_MB` the line is logged as `[WARN]` instead.
 
-The production compose file sends backend logs to the host's journal (Docker's `journald` driver, tagged `scrum-poker-backend`), so they outlive the container that each deploy replaces. The journal's own size limits set how far back they go.
+The production compose file sends backend logs to the host's journal (Docker's `journald` driver, tagged `scrum-poker-backend`), so they outlive the container that a backend deploy replaces. The journal's own size limits set how far back they go.
 
 - Current container: `docker compose -f docker-compose.prod.yml logs backend | grep stats`
 - Across deploys: `journalctl CONTAINER_TAG=scrum-poker-backend --since "7 days ago" | grep stats` (needs root, or membership in the `systemd-journal` group)

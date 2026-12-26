@@ -28,8 +28,9 @@ FROM gcr.io/distroless/base-debian13:nonroot AS release
 COPY --from=busybox:1.37-musl /bin/wget /usr/bin/wget
 COPY --from=build /workspace/backend/dist/server /usr/local/bin/scrum-poker
 ENV NODE_ENV=production
-# Reported as `version` by /health; deploy.sh passes the commit's short SHA.
-# Declared after the copy so a new SHA doesn't invalidate it.
+# Reported as `version` by /health; deploy.sh passes the short SHA of the last
+# commit that changed the backend (its path list must cover what this file
+# copies). Declared after the copy so a new SHA doesn't invalidate it.
 ARG GIT_SHA=dev
 ENV GIT_SHA=$GIT_SHA
 EXPOSE 3000/tcp

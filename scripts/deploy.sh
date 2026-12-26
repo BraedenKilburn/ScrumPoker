@@ -31,7 +31,8 @@ rollback() {
     log "Frontend rolled back."
   fi
 
-  # Restore the previous backend image if we replaced it.
+  # Restore the previous backend image if we replaced it. If the image didn't
+  # change, :rollback is the same image and `up` keeps the running container.
   if [ "$BACKEND_SWAPPED" -eq 1 ] && docker image inspect "${BACKEND_IMAGE}:rollback" >/dev/null 2>&1; then
     docker image tag "${BACKEND_IMAGE}:rollback" "${BACKEND_IMAGE}:latest"
     (cd "$PROJECT_DIR" && docker compose -f "$COMPOSE_FILE" up -d --no-build "$BACKEND_SERVICE") || true
@@ -95,13 +96,23 @@ if [ "$ACTUAL_NODE_MAJOR" != "$REQUIRED_NODE_MAJOR" ]; then
   exit 1
 fi
 
-trap cleanup EXIT
-
-# Baked into the image and echoed back by /health, which proves the
-# container answering the health check is the one this run just built.
 DEPLOY_SHA="$(git rev-parse --short HEAD)"
 
-log "Starting deployment of commit $DEPLOY_SHA on $(git rev-parse --abbrev-ref HEAD)"
+# Baked into the image and echoed back by /health. This is the last commit that
+# changed the backend, not HEAD: rooms live in the container's memory, and an
+# unchanged backend then builds to the same image, so `up -d` leaves the
+# container (and its rooms) alone. Keep the paths in step with what
+# backend/Dockerfile copies.
+BACKEND_SHA="$(git log -1 --format=%h -- backend shared package.json frontend/package.json \
+  bun.lock bunfig.toml docker-compose.prod.yml .dockerignore)"
+if [ -z "$BACKEND_SHA" ]; then
+  log "Refusing to deploy: found no commit that touches the backend."
+  exit 1
+fi
+
+trap cleanup EXIT
+
+log "Starting deployment of commit $DEPLOY_SHA on $(git rev-parse --abbrev-ref HEAD) (backend $BACKEND_SHA)"
 
 # Authenticate sudo once, up front, then refresh the credential in the
 # background so no password prompt interrupts the (slow) build later.
@@ -142,25 +153,35 @@ sudo chown -R caddy:caddy "$STAGING_DIR"
 cd "$PROJECT_DIR"
 log "Rebuilding backend..."
 docker image tag "${BACKEND_IMAGE}:latest" "${BACKEND_IMAGE}:rollback" 2>/dev/null || true
-docker compose -f "$COMPOSE_FILE" build --build-arg GIT_SHA="$DEPLOY_SHA" "$BACKEND_SERVICE"
+# Default attestations carry timestamps, which would give an unchanged image a
+# new ID on every build.
+BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose -f "$COMPOSE_FILE" build --build-arg GIT_SHA="$BACKEND_SHA" "$BACKEND_SERVICE"
 
-log "Restarting backend..."
-docker compose -f "$COMPOSE_FILE" up -d "$BACKEND_SERVICE"
+# Compose would keep a container that is down or degraded (over its memory
+# limit) if the image didn't change, so replace that one regardless.
+UP_FLAGS=()
+if ! curl -fsS -m 5 -o /dev/null "$HEALTH_URL" 2>/dev/null; then
+  log "Backend is not healthy before the update; forcing a new container."
+  UP_FLAGS=(--force-recreate)
+fi
+
+log "Updating backend (the container is kept if its image is unchanged)..."
+docker compose -f "$COMPOSE_FILE" up -d "${UP_FLAGS[@]}" "$BACKEND_SERVICE"
 BACKEND_SWAPPED=1
 
-# 3. Verify the new backend actually serves before pointing users at it:
-#    /health must answer 2xx (curl -f) AND report this commit as its version.
+# 3. Verify the backend actually serves before pointing users at it: /health
+#    must answer 2xx (curl -f) AND report this checkout's backend as its version.
 #    /health renders compact JSON, so a fixed-string match is exact.
 log "Waiting for backend health..."
 HEALTH_BODY=""
 for i in $(seq 1 15); do
   if HEALTH_BODY="$(curl -fsS -m 2 "$HEALTH_URL" 2>/dev/null)" \
-    && grep -qF "\"version\":\"$DEPLOY_SHA\"" <<<"$HEALTH_BODY"; then
-    log "Backend healthy at $DEPLOY_SHA."
+    && grep -qF "\"version\":\"$BACKEND_SHA\"" <<<"$HEALTH_BODY"; then
+    log "Backend healthy at $BACKEND_SHA."
     break
   fi
   if [ "$i" -eq 15 ]; then
-    log "Backend failed health check after 15s (want version $DEPLOY_SHA; last response: ${HEALTH_BODY:-none})."
+    log "Backend failed health check after 15s (want version $BACKEND_SHA; last response: ${HEALTH_BODY:-none})."
     exit 1
   fi
   sleep 1
