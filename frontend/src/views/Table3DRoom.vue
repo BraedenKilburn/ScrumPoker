@@ -22,6 +22,7 @@ import {
 import { playTableSound } from "@/modules/table3d/sound";
 import { presets, type Preset } from "@/modules/table3d/layout";
 import type { TableRoom, TableScene } from "@/modules/table3d/scene";
+import { prefetchClassicRoom } from "@/router/routes";
 import BullseyeIcon from "@primeicons/vue/bullseye";
 import CheckIcon from "@primeicons/vue/check";
 import ChevronDownIcon from "@primeicons/vue/chevron-down";
@@ -628,7 +629,10 @@ onBeforeRouteLeave(() => {
       @after-hide="settingsButton?.focus()"
     >
       <template #table-controls>
-        <RouterLink :to="{ name: 'Room', params: { id: roomId }, query: $route.query }"
+        <RouterLink
+          :to="{ name: 'Room', params: { id: roomId }, query: $route.query }"
+          @pointerenter="prefetchClassicRoom"
+          @focus="prefetchClassicRoom"
           >Switch to classic view →</RouterLink
         >
         <label class="table-option"
