@@ -27,7 +27,7 @@
 - Frontend env files come from `frontend/.env.sample`; create `frontend/.env.development` and `frontend/.env.production` from it.
 - Frontend reads `VITE_SOCKET_URL`.
 - Frontend Vite alias `@` points to `frontend/src`.
-- Frontend dev server runs on port `8080` and uses polling file watch.
+- Frontend dev server runs on port `8080`. It polls for file changes only with `VITE_USE_POLLING=true`, which `docker-compose.dev.yml` sets.
 - Backend entrypoint is `backend/src/index.ts`.
 - The Docker release image runs the backend as an executable made by `bun compile` (no JIT, shell or `bun` inside, so no `docker exec ... bun`). Type errors fail that build, and anything read from disk at runtime must be embedded with `--asset`. Run `bun run test:aot` in `backend/` after backend changes.
 
