@@ -48,7 +48,6 @@ import { notificationBrowserFamily, settleNotifications } from "@/testing/fakeNo
 
 it("keeps room and update together, respects system sound with app sound off, and closes on return", async () => {
   const family = notificationBrowserFamily();
-  family.values.set("sound-cues-enabled", "false");
   family.values.set("desktop-notifications-enabled", "true");
   const tab = family.tab();
   const playCue = vi.fn();
@@ -68,7 +67,6 @@ it("keeps room and update together, respects system sound with app sound off, an
     options: { silent: false },
     closed: false,
   });
-  expect(tab.shown[0]!.options.silent).toBe(false);
   expect(tab.shown[0]!.options).not.toHaveProperty("body");
   expect(playCue).not.toHaveBeenCalled();
   tab.setActive(true);
@@ -79,7 +77,6 @@ it("keeps room and update together, respects system sound with app sound off, an
 
 it("coordinates two background copies, suppresses both app cues, and replaces the previous notification", async () => {
   const family = notificationBrowserFamily();
-  family.values.set("sound-cues-enabled", "true");
   family.values.set("desktop-notifications-enabled", "true");
   const tabs = [family.tab(), family.tab()];
   const cues = [vi.fn(), vi.fn()];

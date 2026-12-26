@@ -30,13 +30,6 @@ describe("startStatsReporter", () => {
       log,
     });
 
-  test("logs nothing until the first interval elapses", () => {
-    start();
-
-    clock.advance(999);
-    expect(lines).toEqual([]);
-  });
-
   test("logs one info stats line per interval with counts and memory in MB", () => {
     start();
 

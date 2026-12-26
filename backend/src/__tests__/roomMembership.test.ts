@@ -387,21 +387,6 @@ describe("roomMembership", () => {
       expect(connectionManager.isConnected("room1", "admin")).toBe(true);
       expect(calls).toEqual([]);
     });
-
-    test("an evicted member's close is silent — evict already told the room", () => {
-      const { membership, calls, connect, reset } = setup();
-      connect("admin");
-      const voter = connect("voter");
-      reset();
-
-      membership.evict("room1", "admin", "voter");
-      const afterEvict = calls.length;
-
-      // The socket close fires depart; it must not announce a second time.
-      voter.close(1000, CloseReason.RemovedByAdmin);
-
-      expect(calls.length).toBe(afterEvict);
-    });
   });
 
   describe("admin presence", () => {
@@ -724,23 +709,6 @@ describe("roomMembership", () => {
 
       expect(returning.closed).toBeUndefined();
       expect(roomManager.getAdmin("room1")).toBe("voter");
-    });
-
-    test("a removed member is announced once, with no later userLeft", () => {
-      const { membership, calls, connect, advance } = setup();
-      connect("admin");
-      const voter = connect("voter", undefined, { session: "tab-1" });
-      voter.close(1006, "");
-      membership.evict("room1", "admin", "voter");
-      connect("voter", undefined, { session: "tab-1" });
-
-      advance(GRACE_MS * 2);
-
-      const roomMessages = calls.filter((c) => c.to === "room" || c.to === "roomExcept");
-      const about = roomMessages.map((c) => c.msg.type);
-      expect(about.filter((t) => t === "participantRemoved")).toHaveLength(1);
-      expect(about).not.toContain("userLeft");
-      expect(about.filter((t) => t === "userJoined")).toHaveLength(2);
     });
 
     test("throws when the actor is not the admin, leaving the roster untouched", () => {

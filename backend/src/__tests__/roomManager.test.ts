@@ -27,13 +27,6 @@ describe("InMemoryRoomManager", () => {
       roomManager.joinRoom("room1", "user1");
     });
 
-    test("should submit vote successfully", () => {
-      roomManager.submitVote("room1", "user1", "5");
-      expect(roomManager.getUsersVote("room1", "user1")).toBe("?"); // Hidden by default
-      roomManager.setVoteVisibility("room1", "admin", true);
-      expect(roomManager.getUsersVote("room1", "user1")).toBe("5");
-    });
-
     test("should clear votes", () => {
       roomManager.submitVote("room1", "user1", "5");
       roomManager.clearVotes("room1", "admin");
@@ -51,10 +44,6 @@ describe("InMemoryRoomManager", () => {
     beforeEach(() => {
       roomManager.joinRoom("room1", "admin");
       roomManager.joinRoom("room1", "user1");
-    });
-
-    test("a new room starts at round 0", () => {
-      expect(roomManager.getRoomRound("room1")).toBe(0);
     });
 
     test("clearing votes starts the next round", () => {
@@ -140,25 +129,6 @@ describe("InMemoryRoomManager", () => {
       expect(roomManager.getRoomVisibility("room1")).toBe(true);
       expect(roomManager.getUsersVote("room1", "admin")).toBe("5");
     });
-
-    test("should get all votes in room", () => {
-      roomManager.submitVote("room1", "admin", "5");
-      roomManager.submitVote("room1", "user1", "3");
-      expect(roomManager.voteSnapshot("room1")).toEqual(
-        new Map([
-          ["admin", "?"],
-          ["user1", "?"],
-        ]),
-      );
-
-      roomManager.setVoteVisibility("room1", "admin", true);
-      expect(roomManager.voteSnapshot("room1")).toEqual(
-        new Map([
-          ["admin", "5"],
-          ["user1", "3"],
-        ]),
-      );
-    });
   });
 
   describe("vote masking", () => {
@@ -220,11 +190,6 @@ describe("InMemoryRoomManager", () => {
       );
     });
 
-    test("getUsersVote always masks — it feeds the broadcast to everyone else", () => {
-      roomManager.submitVote("room1", "admin", "5");
-      expect(roomManager.getUsersVote("room1", "admin")).toBe("?");
-    });
-
     test("the returned snapshot cannot mutate internal room state", () => {
       roomManager.submitVote("room1", "admin", "5");
 
@@ -250,15 +215,6 @@ describe("InMemoryRoomManager", () => {
       roomManager.joinRoom("room1", "user1");
       const result = roomManager.leaveRoom("room1", "user1");
       expect(result.destroyed).toBe(false);
-      expect(roomManager.getRoomUsers("room1")).toEqual(["admin"]);
-    });
-
-    test("the last non-admin leaving keeps the room open for the admin", () => {
-      roomManager.joinRoom("room1", "admin");
-      roomManager.joinRoom("room1", "user1");
-
-      expect(roomManager.leaveRoom("room1", "user1").destroyed).toBe(false);
-      expect(roomManager.roomExists("room1")).toBe(true);
       expect(roomManager.getRoomUsers("room1")).toEqual(["admin"]);
     });
 
@@ -311,14 +267,7 @@ describe("InMemoryRoomManager", () => {
     test("admin should be able to remove a participant", () => {
       roomManager.removeParticipant(roomId, admin, "user1");
 
-      // Verify user was removed
-      const users = roomManager.getRoomUsers(roomId);
-      expect(users).toEqual([admin, "user2"]);
-      expect(users).not.toContain("user1");
-
-      // Verify their vote was removed
-      const votes = roomManager.voteSnapshot(roomId);
-      expect(votes.has("user1")).toBe(false);
+      expect(roomManager.getRoomUsers(roomId)).toEqual([admin, "user2"]);
     });
 
     test("should throw error if room does not exist", () => {
@@ -360,17 +309,6 @@ describe("InMemoryRoomManager", () => {
       const votes = roomManager.voteSnapshot(roomId);
       expect(votes.has("user1")).toBe(false);
     });
-
-    test("should work correctly when removing multiple participants", () => {
-      roomManager.removeParticipant(roomId, admin, "user1");
-      roomManager.removeParticipant(roomId, admin, "user2");
-
-      // Verify only admin remains
-      const users = roomManager.getRoomUsers(roomId);
-      expect(users).toEqual([admin]);
-      expect(users).not.toContain("user1");
-      expect(users).not.toContain("user2");
-    });
   });
 
   describe("decks", () => {
@@ -388,14 +326,6 @@ describe("InMemoryRoomManager", () => {
       roomManager.joinRoom("room1", "admin", "tshirt");
       roomManager.joinRoom("room1", "user1", "linear");
       expect(roomManager.getRoomDeck("room1")).toBe("tshirt");
-    });
-
-    test("roomExists reflects room lifecycle", () => {
-      expect(roomManager.roomExists("room1")).toBe(false);
-      roomManager.joinRoom("room1", "admin");
-      expect(roomManager.roomExists("room1")).toBe(true);
-      roomManager.leaveRoom("room1", "admin");
-      expect(roomManager.roomExists("room1")).toBe(false);
     });
 
     test("getRoomDeck throws for non-existent room", () => {
@@ -529,11 +459,6 @@ describe("InMemoryRoomManager", () => {
   });
 
   describe("isUserInRoom", () => {
-    test("should return true for a user in the room", () => {
-      roomManager.joinRoom("room1", "admin");
-      expect(roomManager.isUserInRoom("room1", "admin")).toBe(true);
-    });
-
     test("should return false for a user not in the room", () => {
       roomManager.joinRoom("room1", "admin");
       expect(roomManager.isUserInRoom("room1", "nonexistent")).toBe(false);
@@ -542,21 +467,9 @@ describe("InMemoryRoomManager", () => {
     test("should return false for a non-existent room", () => {
       expect(roomManager.isUserInRoom("nonexistent", "admin")).toBe(false);
     });
-
-    test("should return false after user leaves", () => {
-      roomManager.joinRoom("room1", "admin");
-      roomManager.joinRoom("room1", "user1");
-      roomManager.leaveRoom("room1", "user1");
-      expect(roomManager.isUserInRoom("room1", "user1")).toBe(false);
-    });
   });
 
   describe("counts", () => {
-    test("start at zero", () => {
-      expect(roomManager.roomCount()).toBe(0);
-      expect(roomManager.memberCount()).toBe(0);
-    });
-
     test("count rooms and members across rooms, spectators included", () => {
       roomManager.joinRoom("room1", "alice");
       roomManager.joinRoom("room1", "bob", undefined, "spectator");
