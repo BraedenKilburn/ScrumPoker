@@ -1,9 +1,17 @@
 name: CodeQL
 
 on:
+  # Skip pull requests that change nothing the JavaScript analysis reads. Pushes
+  # to main still always run, to refresh the baseline pull requests build on.
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - ".github/dependabot.yml"
+      - ".github/workflows/dependency-review.yml"
+      - ".github/workflows/quality.yml"
   push:
     branches:
       - main
