@@ -2,6 +2,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
+  CustomBlending,
   DoubleSide,
   Euler,
   InstancedMesh,
@@ -248,6 +249,9 @@ export function createEffects(scene: Scene, timeline: Timeline, textures: Textur
 
 /** How wide a speck is on screen, before the pixel ratio. */
 export const DUST_SIZE = 4;
+/** After the floor and before the rest, so no speck shows in front of the table. */
+const DUST_ORDER = -1;
+export const FLOOR_ORDER = DUST_ORDER - 1;
 
 /** Specks drifting around the room. */
 export function createDust(color: string, speck: Texture, pixelRatio: number) {
@@ -260,7 +264,7 @@ export function createDust(color: string, speck: Texture, pixelRatio: number) {
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(positions, 3));
-  return new Points(
+  const dust = new Points(
     geometry,
     new PointsMaterial({
       color,
@@ -269,9 +273,13 @@ export function createDust(color: string, speck: Texture, pixelRatio: number) {
       // the camera swells into a blob.
       size: DUST_SIZE * pixelRatio,
       sizeAttenuation: false,
-      transparent: true,
+      // Drawn with the solid objects, which come first, but still see-through:
+      // CustomBlending's defaults are the usual alpha blend.
+      blending: CustomBlending,
       opacity: 0.6,
       depthWrite: false,
     }),
   );
+  dust.renderOrder = DUST_ORDER;
+  return dust;
 }

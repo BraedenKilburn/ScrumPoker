@@ -32,7 +32,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { AvatarEmoji } from "@shared/types";
-import { createDust, DUST_SIZE, createEffects, createTimeline, ease } from "./effects";
+import { createDust, DUST_SIZE, createEffects, createTimeline, ease, FLOOR_ORDER } from "./effects";
 import { seatOrder, seatScale, voterAngles } from "./seating";
 import type { RoundResult } from "../roundResult";
 import { createChips } from "./chips";
@@ -300,6 +300,7 @@ export function createTableScene(canvas: HTMLCanvasElement) {
   floor.rotation.x = flat;
   floor.position.y = FLOOR_Y;
   floor.receiveShadow = true;
+  floor.renderOrder = FLOOR_ORDER;
   const floorGlow = new Mesh(
     new PlaneGeometry(26, 26),
     new MeshBasicMaterial({
