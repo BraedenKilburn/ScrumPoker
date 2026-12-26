@@ -8,8 +8,8 @@
 
 - Dev stack: `docker compose -f docker-compose.dev.yml up --build`
 - Prod stack: `docker compose -f docker-compose.prod.yml up --build`
-- Frontend: `bun run dev`, `bun run build`, `bun run type-check`, `bun run lint` (oxlint), `bun run fmt` (oxfmt)
-- Backend: `bun --watch src/index.ts` for local dev, `bun run type-check`, `bun test` for coverage-enabled tests
+- Frontend: `bun run dev`, `bun run build`, `bun run type-check`, `bun run lint` (`bun lint`), `bun run fmt` (`bun fmt`)
+- Backend: `bun --watch src/index.ts` for local dev, `bun run type-check` (`bun check`), `bun test` for coverage-enabled tests
 - Workspace checks: `bun run lint`, `bun run fmt`, `bun run type-check`, `bun run test`
 - The pre-commit hook (`lefthook.yml`) formats and lints staged files and runs the whole type-check and test suite. When you're about to commit, let it be the final full run.
 

@@ -14,10 +14,10 @@
     "type-check": "vue-tsc --build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "oxlint",
-    "lint:fix": "oxlint --fix",
-    "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check"
+    "lint": "bun lint --deny-warnings",
+    "lint:fix": "bun lint --no-script --fix",
+    "fmt": "bun fmt",
+    "fmt:check": "bun fmt --no-script --check"
   },
   "devDependencies": {
     "@fontsource-variable/open-sans": "^5.3.1",

@@ -14,7 +14,9 @@ const roomId = computed(() => route.params.id);
   <nav>
     <router-link :to="{ name: 'Home' }" class="logo"> Scrum Poker </router-link>
     <div class="nav-links">
-      <p v-if="roomId">Room ID: <strong>{{ roomId }}</strong></p>
+      <p v-if="roomId">
+        Room ID: <strong>{{ roomId }}</strong>
+      </p>
       <router-link
         :to="{ name: 'Table3DLobby' }"
         aria-label="3D table"
