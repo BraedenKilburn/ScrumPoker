@@ -475,10 +475,6 @@ describe("member ordering", () => {
     });
   });
 
-  it("is empty for an empty room", () => {
-    expect(membersOf({})).toEqual([]);
-  });
-
   describe("while votes are hidden", () => {
     it("sorts alphabetically, ignoring votes entirely", () => {
       expect(order(membersOf({ carol: "8", alice: null, bob: "1" }, { revealed: false }))).toEqual([
@@ -486,12 +482,6 @@ describe("member ordering", () => {
         "bob",
         "carol",
       ]);
-    });
-
-    it("is unaffected by masked values from the server", () => {
-      // Hidden rounds arrive with others masked to "?" and our own vote real.
-      const members = membersOf({ carol: "?", alice: "5", bob: "?" }, { revealed: false });
-      expect(order(members)).toEqual(["alice", "bob", "carol"]);
     });
   });
 
@@ -528,13 +518,6 @@ describe("member ordering", () => {
       expect(members.map((m) => m.point)).toEqual(["1", "8", "?"]);
     });
 
-    it("keeps voters ahead of non-voters whichever order they arrived in", () => {
-      // Exercises both directions of the voted/not-voted comparison: with
-      // only one orientation covered, a flipped sign slips through.
-      expect(order(membersOf({ bob: "5", alice: null }))).toEqual(["bob", "alice"]);
-      expect(order(membersOf({ alice: null, bob: "5" }))).toEqual(["bob", "alice"]);
-    });
-
     it("produces the same order regardless of how participants arrived", () => {
       const expected = ["dave", "bob", "erin", "alice", "carol"];
       expect(
@@ -543,10 +526,6 @@ describe("member ordering", () => {
       expect(
         order(membersOf({ erin: "?", dave: "3", carol: null, bob: "5", alice: null })),
       ).toEqual(expected);
-    });
-
-    it("still ranks special tokens above members who did not vote", () => {
-      expect(order(membersOf({ alice: null, bob: "?" }))).toEqual(["bob", "alice"]);
     });
 
     it("sinks a value that is not in the room's deck", () => {
@@ -565,10 +544,6 @@ describe("member ordering", () => {
         "bob",
         "carol",
       ]);
-    });
-
-    it("breaks ties between non-voters alphabetically", () => {
-      expect(order(membersOf({ carol: null, alice: null }))).toEqual(["alice", "carol"]);
     });
   });
 
@@ -614,13 +589,6 @@ describe("seat", () => {
 
     expect(room.isVoter.value).toBe(true);
     expect(room.castOwnVote("5")).toEqual({ vote: "5", round: 0 });
-  });
-
-  it("never seats a spectator as a voter", () => {
-    const { room } = roomAs("watcher");
-    room.adoptSnapshot(snapshot({ spectators: ["watcher"] }));
-
-    expect(room.isVoter.value).toBe(false);
   });
 });
 

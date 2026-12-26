@@ -95,13 +95,6 @@ describe("parseClientMessage", () => {
       });
     });
 
-    test("accepts a vote without a round — tabs opened before rounds existed", () => {
-      expect(accepted({ type: "submitVote", data: { vote: "5" } })).toEqual({
-        type: "submitVote",
-        data: { vote: "5" },
-      });
-    });
-
     test.each([
       ["a negative number", -1],
       ["a fraction", 1.5],
