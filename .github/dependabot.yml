@@ -22,7 +22,7 @@ updates:
       # Bumped by hand: the frontend is held on 6 (vue-tsc cannot run on 7 yet)
       # while the backend uses 7, and Dependabot would treat both as one version.
       - dependency-name: typescript
-      # Matches the Node major in .node-version.
+      # Matches @tsconfig/node24, which types the Vite config.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
 

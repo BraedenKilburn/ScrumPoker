@@ -14,12 +14,12 @@ pre-commit:
         jobs:
           - name: format
             glob: "*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,vue,css,json,yml,yaml}"
-            run: bunx oxfmt --write {staged_files}
+            run: bun run oxfmt --write {staged_files}
             stage_fixed: true
 
           - name: lint
             glob: "*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,vue}"
-            run: bunx oxlint {staged_files}
+            run: bun run oxlint {staged_files}
 
     - name: typecheck
       run: bun run type-check
