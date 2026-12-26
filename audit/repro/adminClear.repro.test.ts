@@ -1,8 +1,8 @@
 // Repro for finding N1 (VoteReplicaBranch_adminVoter_N1.cfg). Failed at 1d7f72a; passes with the fix.
-// Vitest needs the frontend's aliases, so run it from a temporary copy:
+// It needs the frontend's aliases, so run it from a temporary copy:
 //
 //   cp audit/repro/adminClear.repro.test.ts frontend/src/modules/__tests__/zz-adminClear.repro.test.ts
-//   (cd frontend && bunx vitest run src/modules/__tests__/zz-adminClear.repro.test.ts)
+//   (cd frontend && bun test ./src/modules/__tests__/zz-adminClear.repro.test.ts)
 //   rm frontend/src/modules/__tests__/zz-adminClear.repro.test.ts
 //
 // Drives the real createRoomState with the exact message sequence the server

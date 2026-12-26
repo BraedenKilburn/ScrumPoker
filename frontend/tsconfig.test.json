@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.app.json",
+  "include": [
+    "env.d.ts",
+    "csp.ts",
+    "preload.ts",
+    "test-setup.ts",
+    "src/**/*",
+    "src/**/*.vue",
+    "../shared/**/*"
+  ],
+  "exclude": [],
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+
+    "types": ["node", "bun-types", "bun-types/vitest"]
+  }
+}

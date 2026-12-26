@@ -1,4 +1,11 @@
 {
+  // For `bun test`, which reads only this file. Same as in tsconfig.app.json.
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "@shared/*": ["../shared/*"]
+    }
+  },
   "files": [],
   "references": [
     {
@@ -8,7 +15,7 @@
       "path": "./tsconfig.app.json"
     },
     {
-      "path": "./tsconfig.vitest.json"
+      "path": "./tsconfig.test.json"
     }
   ]
 }
