@@ -37,7 +37,9 @@ export default defineConfig({
   server: {
     port: 8080,
     watch: {
-      usePolling: true,
+      // Only for Docker hosts that don't pass file events into the container
+      // (docker-compose.dev.yml sets it); native watching costs nothing at idle.
+      usePolling: process.env.VITE_USE_POLLING === "true",
     },
   },
   test: {
