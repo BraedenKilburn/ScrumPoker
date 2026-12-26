@@ -35,6 +35,6 @@ ENV GIT_SHA=$GIT_SHA
 EXPOSE 3000/tcp
 # Lives here rather than in Compose so the probe always matches the tools in
 # the image, including when deploy.sh rolls back to an older one.
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=10s \
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=10s --start-interval=1s \
   CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
 ENTRYPOINT ["/usr/local/bin/scrum-poker"]
