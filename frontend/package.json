@@ -20,7 +20,7 @@
     "fmt:check": "bun fmt --no-script --check"
   },
   "devDependencies": {
-    "@fontsource-variable/open-sans": "^5.3.1",
+    "@fontsource-variable/open-sans": "^6.0.1",
     "@primeicons/vue": "^8.1.0",
     "@primeuix/themes": "^3.1.1",
     "@tsconfig/node24": "^24.0.6",
